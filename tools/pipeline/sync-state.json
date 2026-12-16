@@ -14,7 +14,9 @@
     "2.0.0": 14,
     "2.1.1.3": 9
   },
-  "build_strikes": [],
+  "build_strikes": [
+    "2.1.1.3"
+  ],
   "cutoff": {
     "branch_head_position": 2777,
     "changelog_version": "2.1.1.3",
@@ -41,7 +43,7 @@
     "version": "2.1.1.3"
   },
   "last_synced_cutoff": "aa974e3c254be34e2346d9dd92037bf133f5bde2",
-  "last_synced_tasker": "b2fc80852688ecf7e99f591cce4957ba4adf53a9",
+  "last_synced_tasker": "d69318f0e02e4318d02267c68278a9bc72b4241b",
   "last_synced_version": "2.1.1.3",
   "plugin_readiness": {
     "g11_issue_255": "OPEN/0",
@@ -79,6 +81,6 @@
     "last_synced_version": "1.18.0.2"
   },
   "run_url": "https://github.com/nbetcher/mobileapp/actions/runs/49756929141",
-  "status": "merging",
-  "updated_at": "2026-12-16T08:48:27Z"
+  "status": "build-failed",
+  "updated_at": "2026-12-16T08:59:47Z"
 }
