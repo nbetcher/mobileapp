@@ -9,6 +9,7 @@ import io.rebble.libpebblecommon.connection.*
 import io.rebble.libpebblecommon.locker.*
 import io.rebble.libpebblecommon.services.appmessage.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -260,6 +261,18 @@ class CommandActuationTest {
             assertEquals("[\"gone\"]", data["deferred_watches"])
             assertTrue(AutomationAppMessageHook.hasAuthorizedOwnership("address-A", uuid.toString()))
             assertFalse(AutomationAppMessageHook.hasAuthorizedOwnership("gone", uuid.toString()))
+        } finally { AutomationAppMessageHook.clear(); AutomationAppMessageHook.ownerAllowed = null }
+    }
+
+    @Test fun replaceWaitsForUnloadedWatchesOnceAndDefersThem() = runTest {
+        AutomationAppMessageHook.clear()
+        AutomationAppMessageHook.ownerAllowed = { true }
+        try {
+            val lp = mockk<LibPebble>(relaxed = true) { every { watches } returns MutableSharedFlow<List<PebbleDevice>>() }
+            val data = ok(handler(lp).handle(command(CommandCatalog.APPMESSAGE_SUBSCRIBE, null, "mode" to "replace",
+                "subscriptions_json" to """[{"uuid":"$uuid","watch":"A"},{"uuid":"$uuid","watch":"B"},{"uuid":"$uuid","watch":"C"}]"""), "plugin"))
+            assertEquals("[\"A\",\"B\",\"C\"]", data["deferred_watches"])
+            assertEquals(2_000L, currentTime)
         } finally { AutomationAppMessageHook.clear(); AutomationAppMessageHook.ownerAllowed = null }
     }
 

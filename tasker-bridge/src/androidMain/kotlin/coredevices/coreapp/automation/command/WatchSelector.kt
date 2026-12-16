@@ -14,8 +14,11 @@ internal class WatchSelector(private val libPebble: LibPebble) {
     suspend fun connected(selector: String?): CommonConnectedDevice? =
         pick(libPebble.loadedWatches().filterIsInstance<CommonConnectedDevice>(), selector)
 
-    suspend fun known(selector: String?): KnownPebbleDevice? =
-        pick(libPebble.loadedWatches().filterIsInstance<KnownPebbleDevice>(), selector)
+    suspend fun known(selector: String?): KnownPebbleDevice? = pick(knownWatches(), selector)
+
+    suspend fun knownWatches(): List<KnownPebbleDevice> = libPebble.loadedWatches().filterIsInstance<KnownPebbleDevice>()
+
+    fun known(candidates: List<KnownPebbleDevice>, selector: String?): KnownPebbleDevice? = pick(candidates, selector)
 
     fun noWatch(selector: String?): CommandResult {
         logger.d { "no matching watch for selector=$selector" }

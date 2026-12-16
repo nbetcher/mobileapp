@@ -215,12 +215,13 @@ class LibPebbleCommandHandler(
             if (entries.size > 256) return CommandResult.Failure(ErrorCode.INVALID_ARGS, "too many subscriptions")
             val desired = ArrayList<AutomationAppMessageHook.DesiredSubscription>()
             val deferred = ArrayList<String>()
+            val knownWatches = if (entries.any { !it.watch.isNullOrBlank() }) watches.knownWatches() else emptyList()
             for (entry in entries) {
                 val uuid = runCatching { Uuid.parse(entry.uuid).toString() }.getOrNull()
                     ?: return CommandResult.Failure(ErrorCode.INVALID_ARGS, "invalid subscription UUID")
                 if (entry.ownership !in setOf("observe", "tasker")) return CommandResult.Failure(ErrorCode.INVALID_ARGS, "invalid ownership")
                 val address = if (entry.watch.isNullOrBlank()) null else {
-                    val known = resolveKnown(entry.watch)?.identifier?.asString
+                    val known = watches.known(knownWatches, entry.watch)?.identifier?.asString
                     if (known == null) { deferred += entry.watch; continue }
                     known
                 }
