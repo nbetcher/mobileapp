@@ -8,6 +8,7 @@ import coredevices.analytics.heartbeatWatchConnectedName
 import coredevices.database.WeatherLocationDao
 import coredevices.database.insertDefaultWeatherLocationOnce
 import coredevices.firestore.UsersDao
+import coredevices.pebble.battery.BatteryHistoryRecorder
 import coredevices.pebble.firmware.BatteryChargedNotifier
 import coredevices.pebble.firmware.FIRMWARE_UPDATE_NOW_WATCH_ACTION
 import coredevices.pebble.firmware.FirmwareUpdateUiTracker
@@ -68,6 +69,7 @@ class PebbleAppDelegate(
     private val platform: Platform,
     private val memfaultChunkQueue: MemfaultChunkQueue,
     private val analyticsHeartbeatQueue: AnalyticsHeartbeatQueue,
+    private val batteryHistoryRecorder: BatteryHistoryRecorder,
     private val pebbleWebServices: PebbleWebServices,
     private val batteryChargedNotifier: BatteryChargedNotifier,
     private val weatherFetcher: WeatherFetcher,
@@ -87,6 +89,7 @@ class PebbleAppDelegate(
         plugins.registerPlugin(preferencesPlugin)
         memfaultChunkQueue.startProcessing(GlobalScope)
         analyticsHeartbeatQueue.startProcessing(GlobalScope)
+        batteryHistoryRecorder.start(GlobalScope)
         permissionsRequester.init()
         libPebble.setWatchNotificationActionHandler(FIRMWARE_UPDATE_NOW_WATCH_ACTION) { identifier ->
             firmwareUpdateUiTracker.updateWatchNow(libPebble, requireNotNull(identifier))

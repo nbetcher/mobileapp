@@ -529,7 +529,7 @@ enum class Section(val title: StringResource, val icon: ImageVector) {
 }
 
 fun Section.navigatesDirectlyTo(): NavBarRoute? = when (this) {
-    Section.Battery -> PebbleNavBarRoutes.BatterySettingsRoute
+    Section.Battery -> PebbleNavBarRoutes.BatterySettingsRoute()
     else -> null
 }
 

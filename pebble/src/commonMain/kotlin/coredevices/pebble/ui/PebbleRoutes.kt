@@ -87,7 +87,10 @@ object PebbleNavBarRoutes {
     data object WatchSettingsRoute : NavBarRoute
 
     @Serializable
-    data object BatterySettingsRoute : NavBarRoute
+    data class BatterySettingsRoute(val serial: String? = null) : NavBarRoute
+
+    @Serializable
+    data object BatteryCloudReportRoute : NavBarRoute
 
     @Serializable
     data object PermissionsRoute : NavBarRoute
@@ -255,7 +258,13 @@ fun NavGraphBuilder.addNavBarRoutes(
     }
     composableWithAnimations<PebbleNavBarRoutes.BatterySettingsRoute>(viewModel) {
         screen(it) { topBarParams ->
-            BatterySettingsScreen(nav, topBarParams)
+            val route: PebbleNavBarRoutes.BatterySettingsRoute = it.toRoute()
+            BatterySettingsScreen(nav, topBarParams, route.serial)
+        }
+    }
+    composableWithAnimations<PebbleNavBarRoutes.BatteryCloudReportRoute>(viewModel) {
+        screen(it) { topBarParams ->
+            BatteryCloudReportScreen(nav, topBarParams)
         }
     }
     composableWithAnimations<PebbleNavBarRoutes.PermissionsRoute>(viewModel) {

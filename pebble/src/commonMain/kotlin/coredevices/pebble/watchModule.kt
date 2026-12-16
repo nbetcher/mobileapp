@@ -3,6 +3,7 @@ package coredevices.pebble
 import co.touchlab.kermit.Logger
 import com.algolia.client.api.SearchClient
 import com.viktormykhailiv.kmp.health.HealthManagerFactory
+import coredevices.database.BatteryHistoryStore
 import coredevices.pebble.account.BootConfigProvider
 import coredevices.pebble.account.FirestoreKnownWatchesDao
 import coredevices.pebble.account.FirestoreKnownWatchesSync
@@ -17,6 +18,8 @@ import coredevices.pebble.account.RealBootConfigProvider
 import coredevices.pebble.account.RealFirestoreKnownWatchesSync
 import coredevices.pebble.account.RealFirestoreLocker
 import coredevices.pebble.account.RealPebbleAccount
+import coredevices.pebble.battery.BatteryHistoryRecorder
+import coredevices.pebble.battery.BatteryHistoryRepository
 import coredevices.pebble.firmware.BatteryChargedNotifier
 import coredevices.pebble.firmware.Cohorts
 import coredevices.pebble.firmware.FirmwareUpdateCheck
@@ -50,6 +53,7 @@ import coredevices.pebble.services.RebbleAsrTranscription
 import coredevices.pebble.services.STTRouter
 import coredevices.pebble.ui.AppStoreCollectionScreenViewModel
 import coredevices.pebble.ui.AppstoreSettingsScreenViewModel
+import coredevices.pebble.ui.BatteryHistoryViewModel
 import coredevices.pebble.ui.ContactsViewModel
 import coredevices.pebble.ui.LockerAppViewModel
 import coredevices.pebble.ui.LockerViewModel
@@ -153,7 +157,7 @@ val watchModule = module {
         }
     } } bind PebbleAccountProvider::class
     // Too many params for singleOf
-    single { PebbleAppDelegate(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { PebbleAppDelegate(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::BundledAppMigration)
     singleOf(::PermissionSettingsSync)
     singleOf(::PermissionDecisionSync)
@@ -234,6 +238,8 @@ val watchModule = module {
     singleOf(::MemfaultChunkQueue)
     singleOf(::AnalyticsIngest)
     singleOf(::AnalyticsHeartbeatQueue)
+    single { BatteryHistoryRecorder(storeProvider = { get<BatteryHistoryStore>() }) }
+    single { BatteryHistoryRepository(storeProvider = { get<BatteryHistoryStore>() }) }
     singleOf(::ContactDeveloperApi)
     factoryOf(::Cohorts)
     singleOf(::FirmwareUpdateCheck)
@@ -318,6 +324,7 @@ val watchModule = module {
     }
     viewModelOf(::ModelManagementScreenViewModel)
     viewModelOf(::HealthViewModel)
+    viewModelOf(::BatteryHistoryViewModel)
 
     single { SearchClient(appId = "7683OW76EQ", apiKey = "252f4938082b8693a8a9fc0157d1d24f") }
 }

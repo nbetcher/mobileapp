@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
@@ -361,6 +362,56 @@ internal fun HRLineChart(hrs: List<Double?>, scrub: ScrubState, tm: androidx.com
         }
         val pointsPerHour = (hrs.size / 24).coerceAtLeast(1)
         for (i in hrs.indices step pointsPerHour * 6) { drawText(tm.measure("${i / pointsPerHour}", ls), topLeft = Offset(i * sx, cH + 2.dp.toPx())) }
+    }
+}
+
+/**
+ * Line chart on a fixed 0..[maxValue] scale. Points are (x as a 0..1 fraction of the width, value);
+ * each segment is drawn separately so gaps stay empty. [slots] sets the scrub resolution.
+ */
+@Composable
+internal fun FixedRangeLineChart(
+    segments: List<List<Offset>>,
+    labels: List<Pair<Float, String>>,
+    slots: Int,
+    color: Color,
+    scrub: ScrubState,
+    tm: TextMeasurer,
+    highlight: Offset? = null,
+    maxValue: Float = 100f,
+    valueSuffix: String = "",
+) {
+    val ls = TextStyle(fontSize = 9.sp, color = AxisLabelColor); val si = scrub.scrubIndex
+    Canvas(Modifier.fillMaxWidth().height(160.dp).scrubGesture(slots, scrub)) {
+        val lH = 14.dp.toPx(); val cH = size.height - lH
+        fun place(p: Offset) = Offset(p.x.coerceIn(0f, 1f) * size.width, cH - (p.y / maxValue).coerceIn(0f, 1f) * cH)
+        drawRect(ChartOverlayColor, Offset.Zero, Size(size.width, cH))
+        val midY = cH / 2
+        drawLine(AxisLabelColor.copy(alpha = 0.25f), Offset(0f, midY), Offset(size.width, midY), 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+        val mid = tm.measure("${(maxValue / 2).roundToInt()}$valueSuffix", ls)
+        drawText(mid, topLeft = Offset(size.width - mid.size.width - 2.dp.toPx(), midY - mid.size.height))
+        for (segment in segments) {
+            val pts = segment.map(::place)
+            when (pts.size) {
+                0 -> Unit
+                1 -> drawCircle(color, 2.5.dp.toPx(), pts.first())
+                else -> {
+                    drawPath(smoothFilledPath(pts, cH), color.copy(alpha = 0.25f))
+                    drawPath(smoothLinePath(pts), color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+        }
+        if (si != null && si in 0 until slots) {
+            val x = (si + 0.5f) / slots * size.width
+            drawLine(ScrubLineColor, Offset(x, 0f), Offset(x, cH), 1.5.dp.toPx())
+            highlight?.let { val p = place(it); drawCircle(Color.White, 5.dp.toPx(), p); drawCircle(color, 3.dp.toPx(), p) }
+        }
+        for ((fx, text) in labels) {
+            val m = tm.measure(text, ls)
+            val x = (fx * size.width).coerceAtMost(size.width - m.size.width).coerceAtLeast(0f)
+            drawText(m, topLeft = Offset(x, cH + 2.dp.toPx()))
+        }
     }
 }
 
