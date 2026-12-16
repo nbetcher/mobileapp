@@ -14,9 +14,7 @@
     "2.0.0": 14,
     "2.1.1.3": 10
   },
-  "build_strikes": [
-    "2.1.1.3"
-  ],
+  "build_strikes": [],
   "cutoff": {
     "branch_head_position": 2777,
     "changelog_version": "2.1.1.3",
@@ -35,15 +33,15 @@
     "tag_check": "behind",
     "unreleased_commits_beyond_cutoff": 41
   },
-  "last_built_tag": "v1.18.0.2-tasker.1",
-  "last_built_version": "1.18.0.2",
+  "last_built_tag": "v2.1.1.3-tasker.10",
+  "last_built_version": "2.1.1.3",
   "last_merge_failure": {
     "at": "2026-12-16T04:51:21Z",
     "run_url": "https://github.com/nbetcher/mobileapp/actions/runs/49719481492",
     "version": "2.1.1.3"
   },
   "last_synced_cutoff": "aa974e3c254be34e2346d9dd92037bf133f5bde2",
-  "last_synced_tasker": "d69318f0e02e4318d02267c68278a9bc72b4241b",
+  "last_synced_tasker": "b1aeb7ace1c46d548d6c2aee882ff294aeae64ae",
   "last_synced_version": "2.1.1.3",
   "plugin_readiness": {
     "g11_issue_255": "OPEN/0",
@@ -75,12 +73,7 @@
     "p5_watchstate_no_src": "false",
     "p9_request_timeout": "REQUEST_TIMEOUT=20.seconds"
   },
-  "previous": {
-    "last_synced_cutoff": "aa974e3c254be34e2346d9dd92037bf133f5bde2",
-    "last_synced_tasker": "d69318f0e02e4318d02267c68278a9bc72b4241b",
-    "last_synced_version": "2.1.1.3"
-  },
   "run_url": "https://github.com/nbetcher/mobileapp/actions/runs/49761931005",
-  "status": "merging",
-  "updated_at": "2026-12-16T09:16:26Z"
+  "status": "built",
+  "updated_at": "2026-12-16T09:28:39Z"
 }
