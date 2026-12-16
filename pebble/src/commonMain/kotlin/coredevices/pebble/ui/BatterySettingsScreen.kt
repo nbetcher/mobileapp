@@ -43,11 +43,14 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coreapp.pebble.generated.resources.Res
+import coreapp.pebble.generated.resources.battery_title
 import coredevices.pebble.battery.BatterySample
 import coredevices.pebble.battery.BatterySummary
 import coredevices.pebble.battery.nearestBatterySample
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.getString
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -72,7 +75,7 @@ fun BatterySettingsScreen(navBarNav: NavBarNav, topBarParams: TopBarParams, seri
 
     LaunchedEffect(Unit) {
         topBarParams.searchAvailable(null)
-        topBarParams.title("Battery")
+        topBarParams.title(getString(Res.string.battery_title))
         topBarParams.actions {}
     }
     LaunchedEffect(serial) {
