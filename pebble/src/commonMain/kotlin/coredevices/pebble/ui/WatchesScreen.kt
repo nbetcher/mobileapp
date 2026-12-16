@@ -1435,7 +1435,7 @@ fun WatchMenu(watch: PebbleDevice, navBarNav: NavBarNav) {
                         },
                         onClick = {
                             showMenu = false
-                            navBarNav.navigateTo(PebbleNavBarRoutes.BatterySettingsRoute)
+                            navBarNav.navigateTo(PebbleNavBarRoutes.BatterySettingsRoute(serial = watch.serial))
                         }
                     )
                 }

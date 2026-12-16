@@ -22,9 +22,12 @@ import coredevices.coreapp.ui.navigation.CoreDeepLinkHandler
 import coredevices.coreapp.ui.screens.BugReportProcessor
 import coredevices.coreapp.ui.screens.OnboardingViewModel
 import coredevices.coreapp.util.FileLogWriter
+import coredevices.database.BatteryHistoryDatabase
+import coredevices.database.BatteryHistoryStore
 import coredevices.database.CoreDatabase
 import coredevices.database.UserConfigDao
 import coredevices.database.SyncTaskDao
+import coredevices.database.getBatteryHistoryDatabase
 import coredevices.database.getCoreRoomDatabase
 import coredevices.firestore.UsersDao
 import coredevices.firestore.UsersDaoImpl
@@ -97,6 +100,8 @@ val utilModule = module {
     single { get<CoreDatabase>().memfaultChunkDao() }
     single { get<CoreDatabase>().analyticsHeartbeatDao() }
     single { get<CoreDatabase>().syncTaskDao() }
+    single { getBatteryHistoryDatabase(get()) }
+    single<BatteryHistoryStore> { get<BatteryHistoryDatabase>().batteryHistoryDao() }
     single { SyncManager(store = get<SyncTaskDao>(), handlers = { getAll<SyncHandler>() }, scheduler = get()) }
     single { UserConfigDao { get() } }
     single { CoreConfigHolder(defaultValue = CoreConfig(), get(), get()) }

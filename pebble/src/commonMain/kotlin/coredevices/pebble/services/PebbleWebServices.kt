@@ -12,6 +12,7 @@ import coredevices.pebble.account.FirestoreLocker
 import coredevices.pebble.account.PebbleAccount
 import coredevices.pebble.account.UsersMeResponse
 import coredevices.pebble.account.compareVersionStrings
+import coredevices.pebble.battery.BatteryHistoryRecorder
 import coredevices.pebble.firmware.FirmwareUpdateCheck
 import coredevices.pebble.services.Memfault.Companion.serialForMemfault
 import coredevices.pebble.services.PebbleHttpClient.Companion.delete
@@ -278,6 +279,7 @@ class RealPebbleWebServices(
     private val bootConfig: BootConfigProvider,
     private val memfaultChunkQueue: MemfaultChunkQueue,
     private val analyticsHeartbeatQueue: AnalyticsHeartbeatQueue,
+    private val batteryHistoryRecorder: BatteryHistoryRecorder,
     private val appstoreSourceDao: AppstoreSourceDao,
     private val firestoreLocker: FirestoreLocker,
     private val heartsDao: HeartsDao,
@@ -385,6 +387,7 @@ class RealPebbleWebServices(
             fwVersion = watchInfo.runningFwVersion.stringVersion,
             payload = payload,
         )
+        batteryHistoryRecorder.offer(watchInfo.serial, watchInfo.runningFwVersion.stringVersion, payload)
     }
 
     override suspend fun addToLegacyLocker(uuid: String): Boolean =

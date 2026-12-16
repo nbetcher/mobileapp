@@ -8,6 +8,7 @@ import coredevices.analytics.heartbeatWatchConnectedName
 import coredevices.database.WeatherLocationDao
 import coredevices.database.insertDefaultWeatherLocationOnce
 import coredevices.firestore.UsersDao
+import coredevices.pebble.battery.BatteryHistoryRecorder
 import coredevices.pebble.firmware.BatteryChargedNotifier
 import coredevices.pebble.firmware.FirmwareUpdateUiTracker
 import coredevices.pebble.services.AppstoreSourceInitializer
@@ -65,6 +66,7 @@ class PebbleAppDelegate(
     private val platform: Platform,
     private val memfaultChunkQueue: MemfaultChunkQueue,
     private val analyticsHeartbeatQueue: AnalyticsHeartbeatQueue,
+    private val batteryHistoryRecorder: BatteryHistoryRecorder,
     private val pebbleWebServices: PebbleWebServices,
     private val batteryChargedNotifier: BatteryChargedNotifier,
     private val weatherFetcher: WeatherFetcher,
@@ -82,6 +84,7 @@ class PebbleAppDelegate(
         plugins.registerPlugin(preferencesPlugin)
         memfaultChunkQueue.startProcessing(GlobalScope)
         analyticsHeartbeatQueue.startProcessing(GlobalScope)
+        batteryHistoryRecorder.start(GlobalScope)
         permissionsRequester.init()
         if (platform == Platform.Android) {
             // We need to init on android synchronously, so that koin graph is ready when e.g.

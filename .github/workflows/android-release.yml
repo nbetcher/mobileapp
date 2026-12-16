@@ -206,6 +206,9 @@ jobs:
           # Memfault project key. Upstream ships this empty in the public gradle.properties,
           # so a CI build without it bakes MEMFAULT_TOKEN=null into the APK.
           MEMFAULT_TOKEN: ${{ secrets.MEMFAULT_TOKEN }}
+          # Core Devices backend (CommonBuildKonfig.BUG_URL): bug reports, analytics heartbeat
+          # upload and the web battery report. A repository variable, not a secret.
+          BUG_URL: ${{ vars.BUG_URL }}
         run: |
           set -eu
           printf '%s' "$APP_KEYSTORE_B64" | base64 -d > keystore.jks
@@ -231,12 +234,19 @@ jobs:
           else
             echo "::warning title=No Memfault token::MEMFAULT_TOKEN is unset; this build ships with firmware update checks disabled for Core Devices watches"
           fi
+          BUG_URL_ARG=""
+          if [ -n "${BUG_URL:-}" ]; then
+            BUG_URL_ARG="-PbugUrl=${BUG_URL%/}"
+          else
+            echo "::warning title=No bug URL::BUG_URL repository variable is unset; this build ships with bug reports, analytics heartbeat upload and the web battery report disabled"
+          fi
           # --stacktrace matches the local build scripts: a bare Gradle failure in CI is often
           # truncated to a message with no frame to act on.
           ./gradlew --no-daemon --stacktrace $TASKS \
             -PpebbleVersionName="${{ inputs.version_name }}" \
             -PpebbleCommitHash="${{ inputs.commit_hash }}" \
             ${MEMFAULT_ARG:+"$MEMFAULT_ARG"} \
+            ${BUG_URL_ARG:+"$BUG_URL_ARG"} \
             -x uploadCrashlyticsMappingFileRelease
 
       - name: Upload build reports on failure
