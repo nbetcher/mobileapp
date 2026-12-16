@@ -59,6 +59,33 @@ kotlin {
     }
 }
 
+// The SDK 34 and 35 runtimes robolectric 4.14.1 loads; bump them together with robolectric. One
+// configuration each, or version conflict resolution would keep only the newest.
+val robolectricRuntimes = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version"),
+    ).apply { isTransitive = false }
+}
+
+val robolectricRuntimeDir = layout.buildDirectory.dir("robolectric-runtime")
+val syncRobolectricRuntime = tasks.register<Sync>("syncRobolectricRuntime") {
+    from(robolectricRuntimes)
+    into(robolectricRuntimeDir)
+}
+
+// Robolectric's own downloader fetches these once per test class and gets HTTP 429 from Maven Central
+// on CI runners; Gradle resolves (with retries) and caches them instead.
+tasks.withType<Test>().configureEach {
+    inputs.files(syncRobolectricRuntime).withPropertyName("robolectricRuntime")
+    val runtimeDir = robolectricRuntimeDir
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf(
+            "-Drobolectric.offline=true",
+            "-Drobolectric.dependency.dir=${runtimeDir.get().asFile.absolutePath}",
+        )
+    })
+}
+
 dependencies {
     implementation(project(":libpebble3"))
     implementation(libs.koin.core)
