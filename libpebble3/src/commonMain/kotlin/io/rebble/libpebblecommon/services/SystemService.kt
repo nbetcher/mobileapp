@@ -40,6 +40,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.offsetAt
 import kotlin.concurrent.atomics.AtomicReference
@@ -77,6 +79,7 @@ internal class SystemService(
     private var firmwareUpdateStatusResponseCallback: CompletableDeferred<SystemMessage.FirmwareUpdateStatusResponse>? =
         null
     private var getTimeCallback: CompletableDeferred<TimeMessage.GetTimeResponse>? = null
+    private val getTimeMutex = Mutex()
 
     suspend fun requestWatchVersion(): WatchInfo {
         val callback = CompletableDeferred<WatchVersionResponse>()
@@ -275,12 +278,14 @@ internal class SystemService(
     override suspend fun updateTimeVerified(): TimeSyncResult {
         updateTime()
         val watchTime = withTimeoutOrNull(TIME_READBACK_TIMEOUT) {
-            coroutineScope {
-                val response = async(start = CoroutineStart.UNDISPATCHED) {
-                    protocolHandler.inboundMessages.first { it is TimeMessage.GetTimeResponse } as TimeMessage.GetTimeResponse
+            getTimeMutex.withLock {
+                coroutineScope {
+                    val response = async(start = CoroutineStart.UNDISPATCHED) {
+                        protocolHandler.inboundMessages.first { it is TimeMessage.GetTimeResponse } as TimeMessage.GetTimeResponse
+                    }
+                    protocolHandler.send(TimeMessage.GetTimeRequest())
+                    response.await().time.get()
                 }
-                protocolHandler.send(TimeMessage.GetTimeRequest())
-                response.await().time.get()
             }
         } ?: return TimeSyncResult.Timeout
         val skew = watchTime.toLong() - Clock.System.now().epochSeconds
@@ -290,10 +295,12 @@ internal class SystemService(
     // A SetUTC queued just before iOS suspends the app can arrive minutes later, setting a stale
     // time, so only send one when the watch is actually off, and read the clock after it replies.
     private suspend fun updateTimeIfWatchDrifted() {
-        val callback = CompletableDeferred<TimeMessage.GetTimeResponse>()
-        getTimeCallback = callback
-        protocolHandler.send(TimeMessage.GetTimeRequest())
-        val response = withTimeoutOrNull(GET_TIME_TIMEOUT) { callback.await() }
+        val response = getTimeMutex.withLock {
+            val callback = CompletableDeferred<TimeMessage.GetTimeResponse>()
+            getTimeCallback = callback
+            protocolHandler.send(TimeMessage.GetTimeRequest())
+            withTimeoutOrNull(GET_TIME_TIMEOUT) { callback.await() }
+        }
         if (response == null) {
             logger.w("No GetTimeResponse from watch")
             return

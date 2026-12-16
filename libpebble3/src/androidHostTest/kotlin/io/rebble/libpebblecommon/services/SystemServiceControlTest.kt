@@ -11,10 +11,12 @@ import io.rebble.libpebblecommon.automation.TimeSyncResult
 import io.rebble.libpebblecommon.packets.ResetMessage
 import io.rebble.libpebblecommon.packets.TimeMessage
 import io.rebble.libpebblecommon.protocolhelpers.PebblePacket
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlin.test.*
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, ExperimentalUnsignedTypes::class)
 class SystemServiceControlTest {
@@ -67,5 +69,22 @@ class SystemServiceControlTest {
         assertEquals(TimeSyncResult.Timeout, service.updateTimeVerified())
         assertEquals(5_000L, currentTime - start)
         assertEquals(0, protocol.inboundMessages.subscriptionCount.value)
+    }
+
+    @Test fun verifiedSyncDoesNotReadTheReplyToTheHourlyTimeRequest() = runTest {
+        val protocol = Protocol()
+        protocol.watchClockOffset = null
+        val service = service(protocol)
+        service.init()
+        advanceTimeBy(1.hours)
+        runCurrent()
+        assertIs<TimeMessage.GetTimeRequest>(protocol.sent.single())
+
+        val result = async { service.updateTimeVerified() }
+        runCurrent()
+        protocol.inboundMessages.emit(TimeMessage.GetTimeResponse((Clock.System.now().epochSeconds - 120).toUInt()))
+        runCurrent()
+        protocol.inboundMessages.emit(TimeMessage.GetTimeResponse(Clock.System.now().epochSeconds.toUInt()))
+        assertIs<TimeSyncResult.Success>(result.await())
     }
 }
