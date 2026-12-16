@@ -85,6 +85,7 @@ import coredevices.ring.service.FirestoreRingDebugDelegate
 import coredevices.ring.service.IndexButtonActionHandler
 import coredevices.ring.service.IndexButtonSequenceRecorder
 import coredevices.ring.service.button.GestureRoutingPreferences
+import coredevices.ring.service.BrokenRingPairingDetector
 import coredevices.ring.service.IndexNotificationManager
 import coredevices.libindex.database.PrefsCollectionIndexStorage
 import coredevices.ring.agent.AgentNenya
@@ -279,6 +280,7 @@ val experimentalModule = module {
             get(),
             get(),
             get(),
+            get(),
         )
     } bind IndexWebhookApi::class
 
@@ -294,6 +296,7 @@ val experimentalModule = module {
     singleOf(::DocumentEncryptor)
     singleOf(::EncryptionManager)
     singleOf(::RecordingPreprocessor)
+    single { BrokenRingPairingDetector(get<Preferences>()) }
     singleOf(::RingSync)
     single { IndexNotificationManager(get(), get(), get(), get(), get(), get(), get(), get(), getOrNull(), get()) }
     singleOf(::RingPairing)

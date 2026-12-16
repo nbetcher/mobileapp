@@ -589,6 +589,113 @@ struct DeleteTimelinePinIntent: AppIntent {
     }
 }
 
+// Pebble Chat: the app posts a notification, the Pebble Chat shortcut's automation runs on it,
+// fetches the task, runs it (ping, send or read) and reports back.
+
+@available(iOS 16.0, *)
+struct PebbleChatTaskEntity: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Pebble Chat Task"
+    static var defaultQuery = PebbleChatTaskQuery()
+
+    var id: String { taskId }
+    @Property(title: "Task ID") var taskId: String
+    @Property(title: "Operation") var op: String
+    @Property(title: "Number") var number: String
+    @Property(title: "Text") var text: String
+    @Property(title: "Body Filter") var bodyFilter: String
+    @Property(title: "Conversation Days") var conversationDays: Int
+    @Property(title: "Conversation Limit") var conversationLimit: Int
+    @Property(title: "Message Limit") var messageLimit: Int
+    @Property(title: "Messages Before") var messagesBefore: Date
+    @Property(title: "With Recipients") var withRecipients: Int
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(op)")
+    }
+
+    init(
+        id: String = "", op: String = "none", number: String = "", text: String = "", bodyFilter: String = "",
+        conversationDays: Int = 0, conversationLimit: Int = 0, messageLimit: Int = 0, messagesBefore: Date = .distantFuture,
+        withRecipients: Int = 0
+    ) {
+        self.taskId = id
+        self.op = op
+        self.number = number
+        self.text = text
+        self.bodyFilter = bodyFilter
+        self.conversationDays = conversationDays
+        self.conversationLimit = conversationLimit
+        self.messageLimit = messageLimit
+        self.messagesBefore = messagesBefore
+        self.withRecipients = withRecipients
+    }
+}
+
+@available(iOS 16.0, *)
+struct PebbleChatTaskQuery: EntityQuery {
+    func entities(for identifiers: [String]) async throws -> [PebbleChatTaskEntity] { [] }
+}
+
+@available(iOS 16.0, *)
+struct GetPebbleChatTaskIntent: AppIntent {
+    static var title: LocalizedStringResource = "Get Pebble Chat Task"
+    static var description = IntentDescription("For the Pebble Chat shortcut: the message to send from the watch.", categoryName: "Chat")
+    static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    func perform() async throws -> some IntentResult & ReturnsValue<PebbleChatTaskEntity> {
+        guard let task = IOSDelegateShortcuts.shared.takeChatShortcutTask() else {
+            return .result(value: PebbleChatTaskEntity())
+        }
+        return .result(value: PebbleChatTaskEntity(
+            id: task.id, op: task.op, number: task.number, text: task.text, bodyFilter: task.bodyFilter,
+            conversationDays: Int(task.conversationDays), conversationLimit: Int(task.conversationLimit),
+            messageLimit: Int(task.messageLimit), messagesBefore: task.messagesBefore,
+            withRecipients: task.withRecipients ? 1 : 0
+        ))
+    }
+}
+
+@available(iOS 16.0, *)
+struct ReportPebbleChatResultIntent: AppIntent {
+    static var title: LocalizedStringResource = "Report Pebble Chat Result"
+    static var description = IntentDescription("For the Pebble Chat shortcut: reports that a task finished.", categoryName: "Chat")
+    static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    @Parameter(title: "Task ID", default: "")
+    var taskId: String
+
+    @Parameter(title: "Success", default: true)
+    var success: Bool
+
+    @Parameter(title: "Shortcut Version", default: 0)
+    var shortcutVersion: Int
+
+    @Parameter(title: "Conversations", default: [])
+    var conversations: [String]
+
+    @Parameter(title: "Messages", default: [])
+    var messages: [String]
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Report \(\.$success) for \(\.$taskId)") {
+            \.$shortcutVersion
+            \.$conversations
+            \.$messages
+        }
+    }
+
+    func perform() async throws -> some IntentResult {
+        IOSDelegateShortcuts.shared.reportChatShortcutResult(
+            taskId: taskId,
+            success: success,
+            shortcutVersion: Int32(shortcutVersion),
+            conversations: conversations,
+            messages: messages
+        )
+        return .result()
+    }
+}
+
 @available(iOS 16.0, *)
 struct GetWatchBatteryLevelIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Watch Battery Level"

@@ -10,8 +10,6 @@ import io.rebble.libpebblecommon.connection.AppContext
 import io.rebble.libpebblecommon.connection.bt.ble.pebble.LEConstants.BOND_BONDED
 import io.rebble.libpebblecommon.connection.bt.ble.pebble.LEConstants.BOND_NONE
 import io.rebble.libpebblecommon.connection.bt.ble.pebble.LEConstants.UNBOND_REASON_AUTH_CANCELLED
-import io.rebble.libpebblecommon.connection.bt.ble.pebble.LEConstants.UNBOND_REASON_AUTH_FAILED
-import io.rebble.libpebblecommon.connection.bt.ble.pebble.LEConstants.UNBOND_REASON_AUTH_REJECTED
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -66,6 +64,12 @@ class RealIndexPairing(
         return image == IndexImage.Primary
     }
 
+    /** Whether the ring's latest advertisement says it holds a bond, which a pairable ring holds with some other device. */
+    private fun advertisesBond(device: PairableIndexDevice): Boolean {
+        val scanned = deviceRepo.rings.value.getByIDNamePair(device.identifier, device.name) as? PairableIndexDevice
+        return (scanned ?: device).isPairedToAnotherDevice
+    }
+
     /** Runs the bond attempt, aborting it if the ring leaves its primary image while it is open. */
     private suspend fun requestPairing(device: PairableIndexDevice): PairingRequestResult =
         coroutineScope {
@@ -101,24 +105,9 @@ class RealIndexPairing(
                 }
                 if (result.bondState == BOND_NONE) {
                     logger.e { "Pairing failed for device ${device.identifier.asString}, bondState=${result.bondState}, unbondReason=${result.unbondReason}" }
-                    return@withTimeout when (result.unbondReason) {
-                        UNBOND_REASON_AUTH_FAILED -> {
-                            logger.i { "Authentication failed when pairing with device ${device.identifier.asString}, assuming already paired" }
-                            PairingRequestResult.RingAlreadyPaired
-                        }
-                        UNBOND_REASON_AUTH_REJECTED -> {
-                            logger.i { "Device ${device.identifier.asString} rejected pairing request, assuming already paired" }
-                            PairingRequestResult.RingAlreadyPaired
-                        }
-                        UNBOND_REASON_AUTH_CANCELLED -> {
-                            logger.i { "User cancelled pairing request for device ${device.identifier.asString}" }
-                            PairingRequestResult.UserRejected
-                        }
-                        else -> {
-                            logger.w { "Unknown pairing failure for device ${device.identifier.asString}, unbondReason=${result.unbondReason}" }
-                            PairingRequestResult.Error(Exception("Pairing failed with unbondReason ${result.unbondReason}"))
-                        }
-                    }
+                    val ringHoldsBond = advertisesBond(device)
+                    logger.i { "Pairing failure for device ${device.identifier.asString}: ring advertises a bond=$ringHoldsBond" }
+                    return@withTimeout pairingFailureFor(result.unbondReason, ringHoldsBond)
                 } else if (!isPrimaryImage(device)) {
                     logger.e { "Device ${device.identifier.asString} took the bonding write on a non-primary image, no bond exists" }
                     return@withTimeout PairingRequestResult.NotPrimaryImage
@@ -139,45 +128,70 @@ class RealIndexPairing(
             return IndexPairingResult.PairingFailure(PairingRequestResult.NotPrimaryImage)
         }
         deviceRepo.setPairingState(device.identifier, device.name, IndexPairingState.Pairing)
-        return when (val result = requestPairing(device)) {
-            // The scan already rebuilt the row on the image the ring moved to, which carries no
-            // pairing state to report a failure against.
-            is PairingRequestResult.NotPrimaryImage -> IndexPairingResult.PairingFailure(result)
+        return try {
+            when (val result = requestPairing(device)) {
+                // The scan already rebuilt the row on the image the ring moved to, which carries no
+                // pairing state to report a failure against.
+                is PairingRequestResult.NotPrimaryImage -> IndexPairingResult.PairingFailure(result)
 
-            // Already paired = the phone is paired, so the UI should tell the user to unpair from Bluetooth settings / reset ring.
-            is PairingRequestResult.UserRejected, is PairingRequestResult.Error, is PairingRequestResult.RingAlreadyPaired, is PairingRequestResult.CreateBondFailed -> {
-                deviceRepo.setPairingState(
-                    device.identifier,
-                    device.name,
-                    IndexPairingState.Error(IndexPairingResult.PairingFailure(result)),
-                )
-                IndexPairingResult.PairingFailure(result)
-            }
+                // Already paired = the phone is paired, so the UI should tell the user to unpair from Bluetooth settings / reset ring.
+                is PairingRequestResult.UserRejected, is PairingRequestResult.Error, is PairingRequestResult.RingAlreadyPaired, is PairingRequestResult.CreateBondFailed -> {
+                    deviceRepo.setPairingState(
+                        device.identifier,
+                        device.name,
+                        IndexPairingState.Error(IndexPairingResult.PairingFailure(result)),
+                    )
+                    IndexPairingResult.PairingFailure(result)
+                }
 
-            is PairingRequestResult.Paired -> {
-                withContext(Dispatchers.IO) {
-                    indexStorage.setLastSuccessfulCollectionIndex(null)
-                    transferRepo.markTransfersAsPreviousIndexIteration()
-                    try {
-                        // Wipe collections in case factory recordings survive, and then tell the delegate we don't need a wipe next time we transfer.
-                        haversineSatelliteManager.getSatelliteById(device.identifier.asString)?.let { satellite ->
-                            satellite.eraseCollections()
-                            logger.d { "Erased collections on satellite ${device.identifier.asString}" }
-                            ringHacksDelegate.wipedCollectionsBeforeTransfer(satellite)
-                        } ?: logger.w { "Could not find satellite with id ${device.identifier.asString} to erase collections" }
-                    } catch (e: Exception) {
-                        logger.e(e) { "Failed to erase collections on satellite ${device.identifier.asString}" }
-                        return@withContext IndexPairingResult.EraseFailed(e)
-                    }
-                    prefs.setRingPaired(device.identifier.asString)
-                    withTimeout(3.seconds) {
-                        prefs.ringPaired.first { it == device.identifier.asString }
+                is PairingRequestResult.Paired -> {
+                    withContext(Dispatchers.IO) {
+                        indexStorage.setLastSuccessfulCollectionIndex(null)
+                        transferRepo.markTransfersAsPreviousIndexIteration()
+                        try {
+                            // Wipe collections in case factory recordings survive, and then tell the delegate we don't need a wipe next time we transfer.
+                            haversineSatelliteManager.getSatelliteById(device.identifier.asString)?.let { satellite ->
+                                satellite.eraseCollections()
+                                logger.d { "Erased collections on satellite ${device.identifier.asString}" }
+                                ringHacksDelegate.wipedCollectionsBeforeTransfer(satellite)
+                            } ?: logger.w { "Could not find satellite with id ${device.identifier.asString} to erase collections" }
+                        } catch (e: Exception) {
+                            logger.e(e) { "Failed to erase collections on satellite ${device.identifier.asString}" }
+                            val failure = IndexPairingResult.EraseFailed(e)
+                            deviceRepo.setPairingState(device.identifier, device.name, IndexPairingState.Error(failure))
+                            return@withContext failure
+                        }
+                        prefs.setRingPaired(device.identifier.asString)
+                        try {
+                            withTimeout(3.seconds) {
+                                prefs.ringPaired.first { it == device.identifier.asString }
+                            }
+                        } catch (e: TimeoutCancellationException) {
+                            logger.e { "Paired ring ${device.identifier.asString} was not stored" }
+                            val failure = IndexPairingResult.PairingFailure(PairingRequestResult.Error(e))
+                            deviceRepo.setPairingState(device.identifier, device.name, IndexPairingState.Error(failure))
+                            return@withContext failure
+                        }
+                        IndexPairingResult.Success
                     }
                 }
-                IndexPairingResult.Success
             }
+        } catch (e: CancellationException) {
+            deviceRepo.setPairingState(device.identifier, device.name, IndexPairingState.NotPaired)
+            throw e
         }
     }
+}
+
+/**
+ * Android gives the same unbond reason for a ring that refused because it is bonded elsewhere,
+ * a dropped or timed-out link, and on some phones the user's own cancel, and which reason that
+ * is differs per vendor. Only the bond the ring advertises tells "already paired" apart.
+ */
+internal fun pairingFailureFor(unbondReason: Int?, ringHoldsBond: Boolean): PairingRequestResult = when {
+    unbondReason == UNBOND_REASON_AUTH_CANCELLED -> PairingRequestResult.UserRejected
+    ringHoldsBond -> PairingRequestResult.RingAlreadyPaired
+    else -> PairingRequestResult.Error(Exception("Pairing failed with unbondReason $unbondReason"))
 }
 
 sealed interface PairingRequestResult {

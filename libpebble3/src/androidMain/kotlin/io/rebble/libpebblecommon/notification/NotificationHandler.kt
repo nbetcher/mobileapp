@@ -73,12 +73,15 @@ internal class NotificationHandler(
 
     private val verboseLogging: Boolean = true
     private val inflightNotifications = ConcurrentHashMap<String, LibPebbleNotification>()
-    val notificationSendQueue: Channel<LibPebbleNotification> = Channel<LibPebbleNotification>(Channel.BUFFERED)
+    val notificationSendQueue: Channel<NotificationToSend> = Channel<NotificationToSend>(Channel.BUFFERED)
     val notificationDeleteQueue: Channel<Uuid> = Channel<Uuid>(Channel.BUFFERED)
     private val notificationsToProcess = Channel<NotificationToProcess>(Channel.BUFFERED)
     private val _notificationServiceBound = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val notificationServiceBound: SharedFlow<Unit> = _notificationServiceBound.asSharedFlow()
     private var activeNotifications: () -> List<StatusBarNotification>? = { null }
+
+    /** [replaces] is deleted from the watch once [notification] has been sent. */
+    data class NotificationToSend(val notification: LibPebbleNotification, val replaces: Uuid?)
 
     private data class NotificationToProcess(
         val sbn: StatusBarNotification,
@@ -356,14 +359,15 @@ internal class NotificationHandler(
             image = null,
             imageAspect = notification.imageAspect.takeIf { hasCachedImage == true },
         )
-        inflightNotifications[toSend.key] = toSend
+        val previous = inflightNotifications.put(toSend.key, toSend)
+        val replaces = previous?.takeIf { toSend.addsImageTo(it) }?.uuid
         // BRIDGE-TAP: notif-send
         // Automation hook (ADR-008): mirror forwarded notifications to an external integration if one
         // is attached. Guarded so a hook can never affect watch delivery.
         runCatching {
             AutomationNotificationHooks.onSent?.invoke(notification.packageName, notification.title, notification.body)
         }
-        notificationSendQueue.trySend(toSend).also {
+        notificationSendQueue.trySend(NotificationToSend(toSend, replaces)).also {
             if (it.isFailure) {
                 logger.w { "Couldn't write notification to send queue" }
             }

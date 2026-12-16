@@ -13,10 +13,7 @@ plugins {
 
 
 kotlin {
-    val xcodeExists = providers.exec {
-        isIgnoreExitValue = true
-        commandLine("which", "xcode-select")
-    }.result.get().exitValue == 0
+    val xcodeExists = System.getProperty("os.name").contains("mac", ignoreCase = true)
     val xcodeDir = if (xcodeExists) {
         providers.exec {
             commandLine("xcode-select", "-p")
@@ -126,6 +123,7 @@ kotlin {
             freeCompilerArgs += listOf(
                 "-Xdisable-phases=DevirtualizationAnalysis,DCEPhase"
             )
+            binaryOption("objcExportEntryPointsPath", project.file("objc-entry-points.txt").absolutePath)
             linkerOpts.addAll(listOf("-framework", "Accelerate"))
             val osName =
                 if (target.konanTarget.name.contains("simulator")) "iphonesimulator" else "iphoneos"

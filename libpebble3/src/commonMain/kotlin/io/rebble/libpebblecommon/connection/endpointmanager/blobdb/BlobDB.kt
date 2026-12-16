@@ -8,6 +8,7 @@ import com.russhwolf.settings.serialization.decodeValue
 import com.russhwolf.settings.serialization.encodeValue
 import coredev.BlobDatabase
 import io.rebble.libpebblecommon.LibPebbleConfigFlow
+import io.rebble.libpebblecommon.LibPebbleStringsFlow
 import io.rebble.libpebblecommon.NotificationConfigFlow
 import io.rebble.libpebblecommon.connection.PebbleIdentifier
 import io.rebble.libpebblecommon.database.dao.BlobDbDao
@@ -24,6 +25,8 @@ import io.rebble.libpebblecommon.database.dao.WatchPrefRealDao
 import io.rebble.libpebblecommon.database.dao.WeatherAppRealDao
 import io.rebble.libpebblecommon.database.entity.watchReceivesWatchPrefs
 import io.rebble.libpebblecommon.database.entity.AppPrefsEntryDao
+import io.rebble.libpebblecommon.database.dao.ChatContactRealDao
+import io.rebble.libpebblecommon.database.entity.ChatRepliesEntryDao
 import io.rebble.libpebblecommon.database.dao.HealthSettingsEntryRealDao
 import io.rebble.libpebblecommon.database.entity.HealthStatDao
 import io.rebble.libpebblecommon.di.ConnectionCoroutineScope
@@ -72,6 +75,8 @@ internal data class BlobDbDaos(
     private val weatherAppDao: WeatherAppRealDao,
     private val appPrefsEntryDao: AppPrefsEntryDao,
     private val notificationRuleDao: NotificationRuleDao,
+    private val chatContactDao: ChatContactRealDao,
+    private val chatRepliesDao: ChatRepliesEntryDao,
 ) {
     fun get(): Set<BlobDbDao<BlobDbRecord>> = buildSet {
         add(lockerEntryDao)
@@ -86,11 +91,15 @@ internal data class BlobDbDaos(
         add(watchPrefDao)
         add(weatherAppDao)
         add(appPrefsEntryDao)
+        add(chatContactDao)
+        // After notificationAppRealDao: both use CannedResponses, and the watch's writes go to the first match.
+        add(chatRepliesDao)
         // because typing
     } as Set<BlobDbDao<BlobDbRecord>>
     
     fun getVibePatternDao(): VibePatternDao = vibePatternDao
     fun getNotificationRuleDao(): io.rebble.libpebblecommon.database.dao.NotificationRuleDao = notificationRuleDao
+    fun getChatRepliesDao(): ChatRepliesEntryDao = chatRepliesDao
 }
 
 internal interface TimeProvider {
@@ -115,6 +124,7 @@ internal class BlobDB(
     private val settings: Settings,
     private val libPebbleConfigFlow: LibPebbleConfigFlow,
     private val prefSupport: WatchPrefSupportTracker,
+    private val strings: LibPebbleStringsFlow,
 ) {
     protected val watchIdentifier: String = identifier.asString
 
@@ -188,6 +198,8 @@ internal class BlobDB(
             firmwareVersion = firmwareVersion,
             vibePatternDao = blobDatabases.getVibePatternDao(),
             notificationRuleDao = blobDatabases.getNotificationRuleDao(),
+            chatRepliesDao = blobDatabases.getChatRepliesDao(),
+            strings = strings,
             libPebbleConfigFlow = libPebbleConfigFlow,
         )
         val deviceHasPreviouslySyncedSettings =

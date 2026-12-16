@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,12 +20,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -58,6 +62,9 @@ import coredevices.pebble.services.LanguagePackRepository
 import coredevices.pebble.services.PebbleWebServices
 import coredevices.pebble.services.StoreOnboarding
 import coredevices.pebble.ui.CommonAppType
+import coredevices.pebble.ui.ChatSetupDialog
+import coredevices.pebble.ui.needsShortcutSetup
+import coredevices.pebble.ui.setHasSeenChatSetup
 import coredevices.pebble.ui.LanguageDialog
 import coredevices.pebble.ui.NativeLockerAddUtil
 import coredevices.pebble.ui.NativeWatchfaceMainContent
@@ -124,8 +131,10 @@ import coreapp.composeapp.generated.resources.watch_onboarding_finished
 import coreapp.composeapp.generated.resources.watch_onboarding_installed_language
 import coreapp.composeapp.generated.resources.watch_onboarding_installing_language
 import coreapp.composeapp.generated.resources.watch_onboarding_language_pack
+import coreapp.composeapp.generated.resources.watch_onboarding_messaging
 import coreapp.composeapp.generated.resources.watch_onboarding_more_apps
 import coreapp.composeapp.generated.resources.watch_onboarding_once_connected
+import coreapp.composeapp.generated.resources.onboarding_setup_messaging
 import coreapp.composeapp.generated.resources.watch_onboarding_skip_setup
 import coreapp.composeapp.generated.resources.watch_onboarding_speech_recognition
 import coreapp.composeapp.generated.resources.watch_onboarding_title
@@ -150,6 +159,9 @@ fun WatchOnboardingScreen(
     var loadingHomes by remember { mutableStateOf(true) }
     val pebbleStoreHomes = remember { mutableStateMapOf<AppType, AppStoreHomeResult?>() }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showChatSetupDialog by remember { mutableStateOf(false) }
+    val platform: Platform = koinInject()
+    val chatAvailability by koinInject<LibPebble>().chatAvailability.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var haveUpdatedFirmware by remember { mutableStateOf(false) }
     var haveStartedFwupSinceLastConnection by remember { mutableStateOf(false) }
@@ -324,6 +336,24 @@ fun WatchOnboardingScreen(
 
                         SectionDivider()
 
+                        if (platform == Platform.IOS && chatAvailability.needsShortcutSetup) {
+                            LaunchedEffect(Unit) { appSettings.setHasSeenChatSetup(true) }
+                            SectionText(stringResource(Res.string.watch_onboarding_messaging))
+                            Spacer(modifier = Modifier.height(15.dp))
+                            PebbleElevatedButton(
+                                text = stringResource(Res.string.onboarding_setup_messaging),
+                                onClick = { showChatSetupDialog = true },
+                                primaryColor = true,
+                                icon = Icons.Outlined.Sms,
+                            )
+                            SectionDivider()
+                        }
+                        if (showChatSetupDialog) {
+                            AppTheme {
+                                ChatSetupDialog(onDismissRequest = { showChatSetupDialog = false })
+                            }
+                        }
+
                         // Support settings sync
                         if (connectedWatch.capabilities.contains(ProtocolCapsFlag.SupportsBlobDbVersion)) {
                             SectionText(stringResource(Res.string.watch_onboarding_configure_watch))
@@ -368,6 +398,13 @@ fun WatchOnboardingScreen(
                             primaryColor = true,
                         )
                     }
+                }
+                if (scrollState.value == 0 && scrollState.canScrollForward) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp).size(40.dp),
+                    )
                 }
             }
         }
@@ -516,9 +553,11 @@ fun OnboardingAppCarousel(
                             }
                         }
                         review?.let { pending ->
-                            InstallReviewDialog(pending) { granted ->
-                                review = null
-                                if (granted != null) add(granted) else added = false
+                            AppTheme {
+                                InstallReviewDialog(pending) { granted ->
+                                    review = null
+                                    if (granted != null) add(granted) else added = false
+                                }
                             }
                         }
                         PebbleElevatedButton(

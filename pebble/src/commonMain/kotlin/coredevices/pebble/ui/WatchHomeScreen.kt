@@ -334,6 +334,7 @@ fun WatchHomeScreen(
                         is PebbleNavBarRoutes.AppstoreSettingsRoute -> WatchHomeNavTab.WatchFaces
                         is PebbleNavBarRoutes.IndexRoute -> WatchHomeNavTab.Index
                         is PebbleNavBarRoutes.WatchesRoute -> WatchHomeNavTab.Watches
+                        is PebbleNavBarRoutes.WatchSettingsCategoryRoute -> WatchHomeNavTab.Settings
                         else -> null
                     }
                     if (tab != null) {
@@ -441,6 +442,17 @@ fun WatchHomeScreen(
                 hasSeenPermissionsIntro = true
                 settings.setHasSeenPermissionsIntro(true)
             })
+        }
+        val chatAvailability by libPebble.chatAvailability.collectAsState()
+        var showChatSetup by remember { mutableStateOf(false) }
+        if (!startingOnboarding && hasSeenPermissionsIntro && !settings.hasSeenChatSetup() &&
+            platform == Platform.IOS && chatAvailability.needsShortcutSetup
+        ) {
+            settings.setHasSeenChatSetup(true)
+            showChatSetup = true
+        }
+        if (showChatSetup) {
+            ChatSetupDialog(onDismissRequest = { showChatSetup = false })
         }
 
         Scaffold(
