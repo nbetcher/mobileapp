@@ -84,7 +84,7 @@ class BridgeService : Service(), KoinComponent {
             val categories = record.categories.filter(settings::isCategoryEnabled).toSet()
             if (categories.none { it in setOf("connectivity", "system", "apps") })
                 return err(ErrorCode.CATEGORY_DISABLED, "Watch state access is disabled in the Pebble app")
-            val state = stateProvider.state()
+            val state = stateProvider.state() ?: return err(ErrorCode.NOT_READY, "Watches have not loaded yet; retry shortly")
             return BridgeJson.json.encodeToString(StateResult(data = state.copy(
                 watches = state.watches.mapNotNull { EventAccessPolicy.watch(it, categories) },
                 bluetoothEnabled = state.bluetoothEnabled.takeIf { "system" in categories })))

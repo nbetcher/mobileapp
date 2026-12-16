@@ -38,7 +38,8 @@ val taskerModule = module {
     single<PackageInspector> { AndroidPackageInspector(get<Context>().packageManager) }
     single { CallerVerifier(get(), get<ClientTrustStore>()) }
     single { ConsentController(get<Context>(), get()) }
-    single<StateProvider> { LibPebbleStateProvider(get(), get<Context>()) }
+    single { BridgeWatches(get(), CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineName("BridgeWatches"))) }
+    single<StateProvider> { LibPebbleStateProvider(get(), get(), get<Context>()) }
     single<WatchControl> { LibPebbleWatchControl() }
     single { AutomationFiles(get<Context>(), CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("AutomationFiles"))) }
     single { AutomationJobs(CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("AutomationJobs")), get()) }

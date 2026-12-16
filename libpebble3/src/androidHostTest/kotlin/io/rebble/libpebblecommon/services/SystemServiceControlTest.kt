@@ -1,6 +1,8 @@
 package io.rebble.libpebblecommon.services
 
+import io.rebble.libpebblecommon.LibPebbleConfig
 import io.rebble.libpebblecommon.PacketPriority
+import io.rebble.libpebblecommon.WatchConfigFlow
 import io.rebble.libpebblecommon.connection.PebbleProtocolHandler
 import io.rebble.libpebblecommon.connection.PhoneCapabilities
 import io.rebble.libpebblecommon.connection.PlatformFlags
@@ -33,6 +35,7 @@ class SystemServiceControlTest {
 
     private fun TestScope.service(protocol: Protocol) = SystemService(
         protocol, ConnectionCoroutineScope(backgroundScope.coroutineContext), PhoneCapabilities(emptySet()), PlatformFlags(0u),
+        WatchConfigFlow(MutableStateFlow(LibPebbleConfig())),
     )
 
     @Test fun resetSendsThePlainRebootCommand() = runTest {

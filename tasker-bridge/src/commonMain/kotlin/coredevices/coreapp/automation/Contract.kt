@@ -41,6 +41,9 @@ object ErrorCode {
 
     /** The watch is busy with another injected input sequence or a firmware update; retry later. */
     const val WATCH_BUSY = "WATCH_BUSY"
+
+    /** The app has not loaded its known watches yet; retry shortly. */
+    const val NOT_READY = "NOT_READY"
 }
 
 /** Client → bridge identification at handshake (HLDD-002 §4.2). */

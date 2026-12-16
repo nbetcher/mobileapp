@@ -44,7 +44,7 @@ internal object PrefListing {
         return PrefEntry(
             key = pref.id,
             label = pref.displayName,
-            description = pref.description,
+            description = null,
             type = typeName(pref),
             value = stored?.let(::encodedValue) ?: typed.encodeValue(pref.defaultValue),
             default = typed.encodeValue(pref.defaultValue),

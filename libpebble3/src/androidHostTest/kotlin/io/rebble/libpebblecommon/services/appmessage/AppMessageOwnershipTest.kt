@@ -40,16 +40,16 @@ class AppMessageOwnershipTest {
         reset()
         try {
             val p = Protocol()
-            val service = AppMessageService(p, ConnectionCoroutineScope(backgroundScope.coroutineContext), "address".asPebbleBleIdentifier())
+            val service = AppMessageService(p, ConnectionCoroutineScope(backgroundScope.coroutineContext), "ADDRESS".asPebbleBleIdentifier())
             service.setAutomationEligibility(uuid, true)
             service.init()
             val companionMessages = mutableListOf<AppMessageData>()
             backgroundScope.launch { service.inboundAppMessages(uuid).collect { companionMessages += it } }
-            AutomationAppMessageHook.subscribe("owner", uuid.toString(), "address", exclusive = true)
+            AutomationAppMessageHook.subscribe("owner", uuid.toString(), "ADDRESS", exclusive = true)
             AutomationAppMessageHook.ownerAllowed = { true }
             var accept = true
             AutomationAppMessageHook.onReceived = { address, app, transaction, _ ->
-                assertEquals("address", address); assertEquals(uuid.toString(), app)
+                assertEquals("ADDRESS", address); assertEquals(uuid.toString(), app)
                 assertTrue(transaction == 3 || transaction == 4)
                 accept
             }

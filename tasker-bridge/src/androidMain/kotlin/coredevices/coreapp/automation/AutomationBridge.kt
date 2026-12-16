@@ -40,6 +40,7 @@ class AutomationBridge(
     private val clientTether: ClientTether,
     private val inspector: PackageInspector,
     private val files: AutomationFiles,
+    private val watches: BridgeWatches,
 ) {
     private val logger = Logger.withTag("AutomationBridge")
 
@@ -52,7 +53,7 @@ class AutomationBridge(
     private val perWatch = PerWatchCollector(libPebble, dispatcher)
     private val system = SystemEventCollector(libPebble, dispatcher)
     private val notifications = NotificationCollector(dispatcher, settings)
-    private val appMessages = AppMessageCollector(dispatcher, libPebble)
+    private val appMessages = AppMessageCollector(dispatcher, watches)
     private val timeline = TimelineCollector(dispatcher)
     private val watchPrefs = WatchPrefCollector(libPebble, dispatcher)
     private val firmwareOffers = FirmwareOfferCollector(libPebble, dispatcher)

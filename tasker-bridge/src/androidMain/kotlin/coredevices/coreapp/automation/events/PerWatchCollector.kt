@@ -1,5 +1,6 @@
 package coredevices.coreapp.automation.events
 
+import coredevices.coreapp.automation.loadedWatches
 import io.rebble.libpebblecommon.connection.CommonConnectedDevice
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
@@ -54,7 +55,7 @@ class PerWatchCollector(
                     val fw = device.firmwareUpdateState
                     if (fwStates.put(id, fw) != fw) {
                         fwJobs.remove(id)?.cancelAndJoin()
-                        fun emitFirmware() {
+                        suspend fun emitFirmware() {
                             val current = currentDevice(device) ?: return
                             if (current.firmwareUpdateState != fw) return
                             dispatcher.emit("system", "fw.status", current.toWatchRef(), buildMap {
@@ -110,7 +111,7 @@ class PerWatchCollector(
 
     // Wrappers refresh within one connection. A queued callback from a departed/replaced
     // connection must not resurrect it or borrow the new connection's identity before cancellation.
-    private fun currentDevice(device: CommonConnectedDevice): CommonConnectedDevice? =
-        (libPebble.watches.value.firstOrNull { it.identifier == device.identifier } as? CommonConnectedDevice)
+    private suspend fun currentDevice(device: CommonConnectedDevice): CommonConnectedDevice? =
+        (libPebble.loadedWatches().firstOrNull { it.identifier == device.identifier } as? CommonConnectedDevice)
             ?.takeIf { it.devConnectionActive === device.devConnectionActive }
 }

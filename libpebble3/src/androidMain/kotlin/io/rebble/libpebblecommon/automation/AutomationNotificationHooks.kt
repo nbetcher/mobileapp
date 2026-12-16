@@ -8,10 +8,10 @@ package io.rebble.libpebblecommon.automation
  *
  * Parameters are primitives so this stays platform- and integration-neutral.
  */
-object AutomationNotificationHooks {
+public object AutomationNotificationHooks {
     /** A notification was forwarded to the watch: (packageName, title, body). */
-    var onSent: ((String, String?, String?) -> Unit)? = null
+    public var onSent: ((String, String?, String?) -> Unit)? = null
 
     /** A notification action was performed on the watch: (actionType, packageName, actionId). */
-    var onAction: ((String, String, Int) -> Unit)? = null
+    public var onAction: ((String, String, Int) -> Unit)? = null
 }

@@ -1,6 +1,5 @@
 package coredevices.coreapp.automation
 
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import coredevices.coreapp.automation.command.CommandCatalog
 import coredevices.coreapp.automation.command.CommandHandler
@@ -212,8 +211,8 @@ class WatchControlDeviceTest {
     private fun device(timeout: Duration = 90.seconds, body: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) =
         runBlocking { withTimeout(timeout) { body() } }
 
-    private fun current(): ConnectedPebbleDevice =
-        libPebble.watches.value.filterIsInstance<ConnectedPebbleDevice>().firstOrNull { it.identifier == watch.identifier }
+    private suspend fun current(): ConnectedPebbleDevice =
+        libPebble.watches.first().filterIsInstance<ConnectedPebbleDevice>().firstOrNull { it.identifier == watch.identifier }
             ?: fail("watch disconnected during the test")
 
     private fun requireRemoteInput() {
@@ -236,10 +235,7 @@ class WatchControlDeviceTest {
         delay(2.seconds)
     }
 
-    private suspend fun screen(): IntArray {
-        val bitmap = assertNotNull(current().takeScreenshot(), "no screenshot").asAndroidBitmap()
-        return IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
-    }
+    private suspend fun screen(): IntArray = assertNotNull(current().takeScreenshot(), "no screenshot").pixels
 
     private fun changed(a: IntArray, b: IntArray): Double =
         if (a.size != b.size) 1.0 else a.indices.count { a[it] != b[it] }.toDouble() / a.size

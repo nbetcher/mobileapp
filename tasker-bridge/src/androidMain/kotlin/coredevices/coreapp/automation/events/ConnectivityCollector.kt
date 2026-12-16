@@ -1,5 +1,6 @@
 package coredevices.coreapp.automation.events
 
+import coredevices.coreapp.automation.loadedWatches
 import io.rebble.libpebblecommon.connection.CommonConnectedDevice
 import io.rebble.libpebblecommon.connection.ConnectionFailureInfo
 import io.rebble.libpebblecommon.connection.LibPebble
@@ -19,7 +20,7 @@ class ConnectivityCollector(
 ) {
     fun start(scope: CoroutineScope) {
         scope.launch {
-            val identities = libPebble.watches.value.associate { it.identifier.asString to it.toIdentityRef() }.toMutableMap()
+            val identities = libPebble.loadedWatches().associate { it.identifier.asString to it.toIdentityRef() }.toMutableMap()
             libPebble.connectionEvents.collect { event ->
                 when (event) {
                     is PebbleConnectionEvent.PebbleConnectedEvent -> {
@@ -32,7 +33,7 @@ class ConnectivityCollector(
                             category = "connectivity",
                             type = "watch.disconnected",
                             watch = identities.remove(event.identifier.asString)?.copy(devEnabled = false, fwStatus = "unavailable", fwProgress = null, currentAppUuid = null)
-                                ?: libPebble.watches.value.firstOrNull { it.identifier == event.identifier }?.toIdentityRef()
+                                ?: libPebble.loadedWatches().firstOrNull { it.identifier == event.identifier }?.toIdentityRef()
                                 ?: WatchRef(
                                 serial = event.identifier.asString,
                                 name = event.identifier.asString,

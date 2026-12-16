@@ -9,7 +9,6 @@ import io.rebble.libpebblecommon.connection.ActiveDevice
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.PebbleDevice
-import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimelineActionHandler
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.QuickLaunchSetting
 import io.rebble.libpebblecommon.database.entity.QuicklaunchWatchPref
@@ -18,9 +17,9 @@ import io.rebble.libpebblecommon.database.entity.WatchPrefType
 import io.rebble.libpebblecommon.database.entity.NumberWatchPref
 import io.rebble.libpebblecommon.database.entity.buildTimelineNotification
 import io.rebble.libpebblecommon.locker.AppType
+import io.rebble.libpebblecommon.packets.blobdb.TimelineActionType
 import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
 import io.rebble.libpebblecommon.packets.blobdb.TimelineItem
-import io.rebble.libpebblecommon.services.appmessage.AppMessageData
 import io.rebble.libpebblecommon.services.appmessage.AppMessageResult
 import io.rebble.libpebblecommon.services.blobdb.TimelineActionResult
 import kotlinx.coroutines.flow.first
@@ -159,14 +158,14 @@ class LibPebbleCommandHandler(
     }
 
     // --- watch.connect ---
-    private fun connect(command: CommandEnvelope): CommandResult {
+    private suspend fun connect(command: CommandEnvelope): CommandResult {
         val device = resolveKnown(command.watch) ?: return noWatch(command.watch)
         device.connect()
         return CommandResult.Ok(mapOf("serial" to device.serial))
     }
 
     // --- watch.disconnect ---
-    private fun disconnect(command: CommandEnvelope): CommandResult {
+    private suspend fun disconnect(command: CommandEnvelope): CommandResult {
         val device = resolveConnected(command.watch) ?: return noWatch(command.watch)
         (device as ActiveDevice).disconnect()
         return CommandResult.Ok(mapOf("serial" to device.serial))
@@ -199,7 +198,7 @@ class LibPebbleCommandHandler(
             return CommandResult.Failure(ErrorCode.INVALID_ARGS, e.message ?: "invalid dictionary")
         }
         val txn = device.transactionSequence.next()
-        val result = withTimeoutOrNull(4_500) { device.sendAppMessage(AppMessageData(txn, uuid, dict)) }
+        val result = withTimeoutOrNull(4_500) { device.sendAppMessage(AutomationAppMessageHook.outboundMessage(txn, uuid, dict)) }
             ?: return CommandResult.Failure(ErrorCode.TIMEOUT, "AppMessage acknowledgement timed out; delivery is unknown")
         val acked = result is AppMessageResult.ACK
         return CommandResult.Ok(mapOf("uuid" to uuid.toString(), "acked" to acked.toString(), "serial" to device.serial, "transaction_id" to txn.toString()))
@@ -294,11 +293,11 @@ class LibPebbleCommandHandler(
         }
 
         // Custom-action round-trip: each press emits a notif.action event the plugin's E6 catches.
-        val handlers: Map<UByte, CustomTimelineActionHandler>? = if (actionDefs.isEmpty()) {
+        val handlers: Map<UByte, (List<TimelineItem.Attribute>) -> TimelineActionResult>? = if (actionDefs.isEmpty()) {
             null
         } else {
             actionDefs.mapIndexed { index, def ->
-                val handler: CustomTimelineActionHandler = { _ ->
+                val handler: (List<TimelineItem.Attribute>) -> TimelineActionResult = { _ ->
                     dispatcher.emit(
                         category = "notifications",
                         type = "notif.action",
@@ -321,11 +320,11 @@ class LibPebbleCommandHandler(
         return CommandResult.Ok(mapOf("item_id" to notification.itemId.toString(), "queued" to "true", "delivered" to "false", "delivery_status" to "queued"))
     }
 
-    private fun String.toActionType(): TimelineItem.Action.Type = when (trim().lowercase()) {
-        "dismiss" -> TimelineItem.Action.Type.Dismiss
-        "reply", "response" -> TimelineItem.Action.Type.Response
-        "open", "openwatchapp", "launch" -> TimelineItem.Action.Type.OpenWatchapp
-        else -> TimelineItem.Action.Type.Generic
+    private fun String.toActionType(): TimelineActionType = when (trim().lowercase()) {
+        "dismiss" -> TimelineActionType.Dismiss
+        "reply", "response" -> TimelineActionType.Response
+        "open", "openwatchapp", "launch" -> TimelineActionType.OpenWatchapp
+        else -> TimelineActionType.Generic
     }
 
     // --- watch.setPref (generic typed pref via WatchPref.decodeValue) ---
@@ -389,8 +388,8 @@ class LibPebbleCommandHandler(
         return CommandResult.Ok(mapOf("pref_id" to prefId, "enabled" to setting.enabled.toString()))
     }
 
-    private fun resolveConnected(selector: String?) = watches.connected(selector)
-    private fun resolveKnown(selector: String?) = watches.known(selector)
+    private suspend fun resolveConnected(selector: String?) = watches.connected(selector)
+    private suspend fun resolveKnown(selector: String?) = watches.known(selector)
     private fun noWatch(selector: String?) = watches.noWatch(selector)
 
     private companion object {

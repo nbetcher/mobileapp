@@ -1,7 +1,7 @@
 package coredevices.coreapp.automation.events
 
+import coredevices.coreapp.automation.BridgeWatches
 import io.rebble.libpebblecommon.automation.AutomationAppMessageHook
-import io.rebble.libpebblecommon.connection.LibPebble
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -9,12 +9,13 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Typed JSON dictionary using unsigned decimal Pebble keys; byte arrays use hex strings. */
 class AppMessageCollector(
     private val dispatcher: EventDispatcher,
-    private val libPebble: LibPebble,
+    private val watches: BridgeWatches,
 ) {
     @Suppress("UNUSED_PARAMETER")
     fun start(scope: CoroutineScope) {
+        val snapshot = watches.current
         AutomationAppMessageHook.onReceived = { address, uuid, transactionId, dictionary ->
-            val watch = libPebble.watches.value.firstOrNull { it.identifier.asString == address }
+            val watch = snapshot.value?.firstOrNull { it.identifier.asString == address }
             if (watch == null) false else dispatcher.emit(
                 category = "apps", type = "appmsg.received", watch = watch.toIdentityRef(),
                 data = dictionaryPayload(uuid, transactionId, dictionary),

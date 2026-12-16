@@ -8,7 +8,7 @@ import io.rebble.libpebblecommon.structmapper.SUShort
 import io.rebble.libpebblecommon.util.Endian
 
 /** PebbleOS remote input endpoint (`src/fw/kernel/remote_input.c`). Multi-byte fields are big-endian. */
-sealed class RemoteInputMessage(command: UByte) : PebblePacket(ProtocolEndpoint.REMOTE_INPUT) {
+internal sealed class RemoteInputMessage(command: UByte) : PebblePacket(ProtocolEndpoint.REMOTE_INPUT) {
     val command = SUByte(m, command)
 
     class Button(buttonId: UByte, presses: UByte, holdMs: UShort, gapMs: UShort) : RemoteInputMessage(COMMAND_BUTTON) {
@@ -30,11 +30,11 @@ sealed class RemoteInputMessage(command: UByte) : PebblePacket(ProtocolEndpoint.
 }
 
 /** The watch's answer to every [RemoteInputMessage]: the command it answers and a status (0 ok, 1 busy, 2 invalid). */
-class RemoteInputAck : PebblePacket(ProtocolEndpoint.REMOTE_INPUT) {
+internal class RemoteInputAck : PebblePacket(ProtocolEndpoint.REMOTE_INPUT) {
     val command = SUByte(m)
     val status = SUByte(m)
 }
 
-fun remoteInputPacketsRegister() {
+internal fun remoteInputPacketsRegister() {
     PacketRegistry.register(ProtocolEndpoint.REMOTE_INPUT) { RemoteInputAck() }
 }

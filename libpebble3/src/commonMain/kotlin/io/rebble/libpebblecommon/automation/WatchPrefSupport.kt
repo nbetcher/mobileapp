@@ -18,19 +18,19 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 
-data class WatchPrefSyncOutcome(val prefId: String, val accepted: Boolean)
+public data class WatchPrefSyncOutcome(val prefId: String, val accepted: Boolean)
 
 /**
  * Which watch preferences this watch supports, learned from the settings sync. PebbleOS only syncs
  * keys on its board-dependent allowlist, so a key the watch has written to the phone, or accepted from
  * it, is supported; a key it refused is not; anything else is unknown.
  */
-interface WatchPrefSupport {
-    val acceptedWatchPrefs: StateFlow<Set<String>>
-    val rejectedWatchPrefs: StateFlow<Set<String>>
-    val watchPrefSyncOutcomes: SharedFlow<WatchPrefSyncOutcome>
+public interface WatchPrefSupport {
+    public val acceptedWatchPrefs: StateFlow<Set<String>>
+    public val rejectedWatchPrefs: StateFlow<Set<String>>
+    public val watchPrefSyncOutcomes: SharedFlow<WatchPrefSyncOutcome>
 
-    object Unavailable : WatchPrefSupport {
+    public object Unavailable : WatchPrefSupport {
         override val acceptedWatchPrefs: StateFlow<Set<String>> = MutableStateFlow(emptySet())
         override val rejectedWatchPrefs: StateFlow<Set<String>> = MutableStateFlow(emptySet())
         override val watchPrefSyncOutcomes: SharedFlow<WatchPrefSyncOutcome> = MutableSharedFlow()
@@ -53,7 +53,7 @@ private data class StoredPrefSupport(
 
 /** Per-watch, persisted across connections so the first full settings sync is not needed again. */
 @OptIn(ExperimentalSettingsApi::class)
-class WatchPrefSupportTracker(
+internal class WatchPrefSupportTracker(
     identifier: PebbleIdentifier,
     private val settings: Settings,
 ) : WatchPrefSupport {

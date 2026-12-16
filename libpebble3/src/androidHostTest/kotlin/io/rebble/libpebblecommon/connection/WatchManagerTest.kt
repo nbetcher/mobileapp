@@ -366,10 +366,10 @@ internal class WatchManagerTest {
                 observed += event
                 when (event) {
                     is PebbleConnectionEvent.PebbleConnectedEvent -> {
-                        assertTrue(manager.watches.value.any { it is CommonConnectedDevice && it.serial == "STABLE-SERIAL" })
+                        assertTrue(manager.watches.first().any { it is CommonConnectedDevice && it.serial == "STABLE-SERIAL" })
                     }
                     is PebbleConnectionEvent.PebbleDisconnectedEvent -> {
-                        assertFalse(manager.watches.value.any { it is CommonConnectedDevice })
+                        assertFalse(manager.watches.first().any { it is CommonConnectedDevice })
                     }
                 }
             }

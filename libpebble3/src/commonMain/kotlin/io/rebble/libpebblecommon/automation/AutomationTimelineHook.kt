@@ -9,7 +9,7 @@ package io.rebble.libpebblecommon.automation
  * (notif.action), so this hook covers only the pin/timeline-item actions that channel does not.
  * Parameters are neutral types only.
  */
-object AutomationTimelineHook {
+public object AutomationTimelineHook {
     /** A timeline pin action was invoked on the watch: (pinUuid, actionId). */
-    var onAction: ((String, Int) -> Unit)? = null
+    public var onAction: ((String, Int) -> Unit)? = null
 }

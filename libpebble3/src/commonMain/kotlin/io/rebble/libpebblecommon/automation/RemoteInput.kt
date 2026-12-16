@@ -13,11 +13,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
-enum class RemoteInputButton(val id: UByte) { Back(0u), Up(1u), Select(2u), Down(3u) }
+public enum class RemoteInputButton(public val id: UByte) { Back(0u), Up(1u), Select(2u), Down(3u) }
 
-enum class RemoteInputSwipeDirection(val id: UByte) { Up(0u), Down(1u), Left(2u), Right(3u) }
+public enum class RemoteInputSwipeDirection(public val id: UByte) { Up(0u), Down(1u), Left(2u), Right(3u) }
 
-enum class RemoteInputResult {
+public enum class RemoteInputResult {
     Ok,
     /** Another injected sequence is still running on the watch. */
     Busy,
@@ -30,22 +30,22 @@ enum class RemoteInputResult {
 }
 
 /** Injected button presses and swipes. The watch acknowledges when it admits a sequence, not when it ends. */
-interface RemoteInput {
-    suspend fun pressButton(button: RemoteInputButton, presses: Int, holdMs: Int, gapMs: Int): RemoteInputResult
-    suspend fun swipe(direction: RemoteInputSwipeDirection, durationMs: Int): RemoteInputResult
+public interface RemoteInput {
+    public suspend fun pressButton(button: RemoteInputButton, presses: Int, holdMs: Int, gapMs: Int): RemoteInputResult
+    public suspend fun swipe(direction: RemoteInputSwipeDirection, durationMs: Int): RemoteInputResult
 
-    object Unavailable : RemoteInput {
-        override suspend fun pressButton(button: RemoteInputButton, presses: Int, holdMs: Int, gapMs: Int) = RemoteInputResult.Unsupported
-        override suspend fun swipe(direction: RemoteInputSwipeDirection, durationMs: Int) = RemoteInputResult.Unsupported
+    public object Unavailable : RemoteInput {
+        override suspend fun pressButton(button: RemoteInputButton, presses: Int, holdMs: Int, gapMs: Int): RemoteInputResult = RemoteInputResult.Unsupported
+        override suspend fun swipe(direction: RemoteInputSwipeDirection, durationMs: Int): RemoteInputResult = RemoteInputResult.Unsupported
     }
 }
 
-class RemoteInputService(private val protocolHandler: PebbleProtocolHandler) : RemoteInput {
+public class RemoteInputService internal constructor(private val protocolHandler: PebbleProtocolHandler) : RemoteInput {
     // Acks carry only the command byte, so one request at a time keeps them unambiguous.
     private val mutex = Mutex()
     @Volatile private var runningFwVersion: FirmwareVersion? = null
 
-    fun init(runningFwVersion: FirmwareVersion) {
+    internal fun init(runningFwVersion: FirmwareVersion) {
         this.runningFwVersion = runningFwVersion
     }
 
@@ -79,13 +79,13 @@ class RemoteInputService(private val protocolHandler: PebbleProtocolHandler) : R
         }
     }
 
-    companion object {
+    public companion object {
         /** PebbleOS SWIPE_MAX_DURATION_MS; a slower contact is read as a pan. */
-        const val MAX_SWIPE_MS = 300
+        internal const val MAX_SWIPE_MS = 300
         private val ACK_TIMEOUT = 5.seconds
 
         /** Remote input first shipped in PebbleOS v4.35.0. */
-        fun supports(version: FirmwareVersion?): Boolean =
+        public fun supports(version: FirmwareVersion?): Boolean =
             version != null && !version.isRecovery &&
                 version.major * 1_000_000 + version.minor * 1_000 + version.patch >= 4_035_000
     }

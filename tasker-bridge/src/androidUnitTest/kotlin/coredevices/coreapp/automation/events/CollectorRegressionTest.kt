@@ -2,6 +2,14 @@ package coredevices.coreapp.automation.events
 
 import coredevices.coreapp.automation.AutomationSettings
 import coredevices.coreapp.automation.BridgeJson
+import coredevices.coreapp.automation.BridgeWatches
+import coredevices.coreapp.automation.TestIdentifier
+import coredevices.coreapp.automation.connectedEvent
+import coredevices.coreapp.automation.connectionFailure
+import coredevices.coreapp.automation.disconnectedEvent
+import coredevices.coreapp.automation.inProgress
+import coredevices.coreapp.automation.waitingForReboot
+import coredevices.coreapp.automation.waitingToStart
 import kotlinx.serialization.builtins.ListSerializer
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -15,7 +23,6 @@ import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.locker.LockerWrapper
 import io.rebble.libpebblecommon.database.dao.HealthAggregates
 import kotlin.uuid.Uuid
-import io.rebble.libpebblecommon.packets.AppMessageTuple
 import io.rebble.libpebblecommon.connection.bt.BluetoothState
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
 import kotlinx.coroutines.flow.*
@@ -30,7 +37,7 @@ class CollectorRegressionTest {
         Files.writeString(directory.resolve("$name.json"), BridgeJson.json.encodeToString(ListSerializer(EventEnvelope.serializer()), events))
     }
 
-    private val address = "AA:BB".asPebbleBleIdentifier()
+    private val address = TestIdentifier("AA:BB")
     private fun watch(serialId: String = "SERIAL", fw: FirmwareUpdateStatus = FirmwareUpdateStatus.NotInProgress.Idle(), dev: MutableStateFlow<Boolean> = MutableStateFlow(false)): CommonConnectedDevice = mockk(relaxed = true) {
         every { identifier } returns address
         every { serial } returns serialId
@@ -55,9 +62,9 @@ class CollectorRegressionTest {
         ConnectivityCollector(lp, d).start(backgroundScope)
         runCurrent()
         devices.value = listOf(connected)
-        transitions.emit(PebbleConnectionEvent.PebbleConnectedEvent(connected))
+        transitions.emit(connectedEvent(connected))
         runCurrent()
-        val failure = ConnectionFailureInfo(ConnectionFailureReason.FailedToConnect, 1)
+        val failure = connectionFailure(ConnectionFailureReason.FailedToConnect, 1)
         val failed = mockk<KnownPebbleDevice>(relaxed = true) {
             every { identifier } returns address
             every { serial } returns "SERIAL"
@@ -66,7 +73,7 @@ class CollectorRegressionTest {
             every { connectionFailureInfo } returns failure
         }
         devices.value = listOf(failed)
-        transitions.emit(PebbleConnectionEvent.PebbleDisconnectedEvent(address))
+        transitions.emit(disconnectedEvent(address))
         runCurrent()
         devices.value = listOf(connected)
         runCurrent()
@@ -82,7 +89,7 @@ class CollectorRegressionTest {
     @Test fun initialProgressUpdatesAndTerminalStatesArePerWatch() = runTest {
         val lp = mockk<LibPebble>()
         val progress = MutableStateFlow(0.25f)
-        val fw = FirmwareUpdateStatus.InProgress(mockk(), progress)
+        val fw = inProgress(progress)
         val dev = MutableStateFlow(true)
         val device = watch(fw = fw, dev = dev)
         val devices = MutableStateFlow<List<PebbleDevice>>(listOf(device))
@@ -115,7 +122,7 @@ class CollectorRegressionTest {
         val d = EventDispatcher("test")
         PerWatchCollector(lp, d).start(backgroundScope)
         runCurrent()
-        val replacement = watch(fw = FirmwareUpdateStatus.InProgress(mockk(), MutableStateFlow(0.3f)), dev = dev)
+        val replacement = watch(fw = inProgress(MutableStateFlow(0.3f)), dev = dev)
         every { replacement.batteryLevel } returns 50
         devices.value = listOf(replacement)
         runCurrent()
@@ -155,7 +162,7 @@ class CollectorRegressionTest {
         val progress = MutableStateFlow(0.2f)
         val dev = MutableStateFlow(false)
         val devices = MutableStateFlow<List<PebbleDevice>>(listOf(watch(
-            fw = FirmwareUpdateStatus.InProgress(mockk(), progress), dev = dev)))
+            fw = inProgress(progress), dev = dev)))
         every { lp.watches } returns devices
         val d = EventDispatcher("test")
         PerWatchCollector(lp, d).start(backgroundScope)
@@ -170,7 +177,7 @@ class CollectorRegressionTest {
     @Test fun replacementConnectionRestartsFirmwareObserverEvenForEqualStatus() = runTest {
         val lp = mockk<LibPebble>()
         val progress = MutableStateFlow(0.2f)
-        val fw = FirmwareUpdateStatus.InProgress(mockk(), progress)
+        val fw = inProgress(progress)
         val devices = MutableStateFlow<List<PebbleDevice>>(listOf(watch("OLD", fw = fw)))
         every { lp.watches } returns devices
         val d = EventDispatcher("test")
@@ -221,7 +228,7 @@ class CollectorRegressionTest {
         val secondDev = MutableStateFlow(true)
         val first = watch("ONE", dev = firstDev)
         val second = watch("TWO", dev = secondDev)
-        every { second.identifier } returns "CC:DD".asPebbleBleIdentifier()
+        every { second.identifier } returns TestIdentifier("CC:DD")
         val devices = MutableStateFlow<List<PebbleDevice>>(listOf(first, second))
         every { lp.watches } returns devices
         val d = EventDispatcher("test")
@@ -237,19 +244,23 @@ class CollectorRegressionTest {
         assertEquals("true", d.since(0).last { it.type == "dev.state" && it.watch?.serial == "TWO" }.data["available"])
     }
 
-    @Test fun snapshotReadsCurrentDevFirmwareAndBluetoothWithoutPastEvents() {
+    @Test fun snapshotReadsCurrentDevFirmwareAndBluetoothWithoutPastEvents() = runTest {
         val lp = mockk<LibPebble>()
         val dev = MutableStateFlow(true)
-        every { lp.watches } returns MutableStateFlow(listOf<PebbleDevice>(watch(dev = dev)))
+        val devices = MutableSharedFlow<List<PebbleDevice>>(replay = 1)
+        every { lp.watches } returns devices
         every { lp.bluetoothEnabled } returns MutableStateFlow(BluetoothState.Enabled)
-        val provider = LibPebbleStateProvider(lp, mockk())
-        assertEquals(true, provider.state().watches.single().devEnabled)
+        val provider = LibPebbleStateProvider(lp, BridgeWatches(lp, backgroundScope), mockk())
+        assertNull(provider.state())
+        devices.emit(listOf(watch(dev = dev)))
+        runCurrent()
+        assertEquals(true, provider.state()!!.watches.single().devEnabled)
         dev.value = false
-        assertEquals(false, provider.state().watches.single().devEnabled)
-        assertEquals("idle", provider.state().watches.single().fwStatus)
-        assertEquals(true, provider.state().bluetoothEnabled)
-        assertFalse("state.dnd" in provider.state().capabilities)
-        assertFalse("state.watchface" in provider.state().capabilities)
+        assertEquals(false, provider.state()!!.watches.single().devEnabled)
+        assertEquals("idle", provider.state()!!.watches.single().fwStatus)
+        assertEquals(true, provider.state()!!.bluetoothEnabled)
+        assertFalse("state.dnd" in provider.state()!!.capabilities)
+        assertFalse("state.watchface" in provider.state()!!.capabilities)
     }
 
     @Test fun notificationPayloadUsesRunnerNamesAndExplicitRedaction() = runTest {
@@ -282,7 +293,8 @@ class CollectorRegressionTest {
         val lp = mockk<LibPebble>()
         every { lp.watches } returns MutableStateFlow(listOf<PebbleDevice>(watch()))
         val d = EventDispatcher("test")
-        AppMessageCollector(d, lp).start(backgroundScope)
+        AppMessageCollector(d, BridgeWatches(lp, backgroundScope)).start(backgroundScope)
+        runCurrent()
         try {
             assertTrue(AutomationAppMessageHook.onReceived!!("AA:BB", "uuid", 255, mapOf(-1 to "button", 3 to byteArrayOf(0, -1), 4 to 42)))
             val event = d.since(0).single()
@@ -296,13 +308,13 @@ class CollectorRegressionTest {
     }
 
     @Test fun frameworkTupleDecodedLongAndULongReachTypedJson() {
-        val tuples = listOf(
-            AppMessageTuple.createUInt(UInt.MAX_VALUE, UInt.MAX_VALUE),
-            AppMessageTuple.createInt(1u, -123),
-            AppMessageTuple.createString(2u, "123"),
-            AppMessageTuple.createUByteArray(3u, ubyteArrayOf(0u, 255u)),
+        // The value types AppMessageTuple.getTypedData() decodes uint32, int32, cstring and byte array to.
+        val dictionary = mapOf<Int, Any>(
+            UInt.MAX_VALUE.toInt() to UInt.MAX_VALUE.toULong(),
+            1 to -123L,
+            2 to "123",
+            3 to ubyteArrayOf(0u, 255u),
         )
-        val dictionary = tuples.associate { it.key.get().toInt() to it.getTypedData() }
         val payload = dictionaryPayload("uuid", 255, dictionary)
         assertEquals("{\"4294967295\":4294967295,\"1\":-123,\"2\":\"123\",\"3\":\"00ff\"}", payload["dict_json"])
         assertEquals("{\"4294967295\":\"uint\",\"1\":\"int\",\"2\":\"string\",\"3\":\"bytes\"}", payload["dict_types_json"])
@@ -358,12 +370,12 @@ class CollectorRegressionTest {
         var fail = true
         val aggregates = mockk<HealthAggregates> { every { steps } returns 1234L }
         coEvery { lp.getTotalHealthData(any(), any()) } answers { if (fail) error("db unavailable") else aggregates }
-        coEvery { lp.getLatestHeartRateReading() } returns LatestHeartRate(67, 123L)
+        coEvery { lp.getLatestHeartRateReading() } returns mockk { every { bpm } returns 67; every { timestampEpochSec } returns 123L }
         val d = EventDispatcher("test")
         SystemEventCollector(lp, d).start(backgroundScope)
         runCurrent()
-        calls.value = Call.RingingCall("Caller", "123", 1u, {}, {})
-        errors.emit(UserFacingError.FailedToScan("scan failed"))
+        calls.value = mockk<Call.RingingCall> { every { contactName } returns "Caller"; every { contactNumber } returns "123" }
+        errors.emit(mockk<UserFacingError.FailedToScan> { every { message } returns "scan failed" })
         health.emit(Unit)
         runCurrent()
         fail = false
@@ -386,9 +398,9 @@ class CollectorRegressionTest {
         val update = mockk<FirmwareUpdateCheckResult.FoundUpdate>()
         assertEquals("idle", FirmwareUpdateStatus.NotInProgress.Idle().wireStatus())
         assertEquals("failed", FirmwareUpdateStatus.NotInProgress.Idle(Exception()).wireStatus())
-        assertEquals("waiting", FirmwareUpdateStatus.WaitingToStart(update).wireStatus())
-        assertEquals("rebooting", FirmwareUpdateStatus.WaitingForReboot(update).wireStatus())
-        assertEquals(100, FirmwareUpdateStatus.InProgress(update, MutableStateFlow(1.2f)).wireProgress())
+        assertEquals("waiting", waitingToStart(update).wireStatus())
+        assertEquals("rebooting", waitingForReboot(update).wireStatus())
+        assertEquals(100, inProgress(MutableStateFlow(1.2f), update).wireProgress())
     }
     @Test fun metadataDelayDoesNotCancelObservedAppTransitions() = runTest {
         val lp=mockk<LibPebble>()

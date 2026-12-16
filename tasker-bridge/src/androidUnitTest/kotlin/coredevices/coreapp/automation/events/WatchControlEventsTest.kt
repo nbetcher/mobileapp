@@ -1,5 +1,6 @@
 package coredevices.coreapp.automation.events
 
+import coredevices.coreapp.automation.firmwareCheckState
 import io.mockk.every
 import io.mockk.mockk
 import io.rebble.libpebblecommon.connection.*
@@ -35,7 +36,7 @@ class WatchControlEventsTest {
 
     @Test fun firmwareOfferIsAnnouncedOncePerVersion() = runTest {
         fun found(version: String) = FirmwareUpdateCheckResult.FoundUpdate(
-            mockk<FirmwareVersion> { every { stringVersion } returns version }, "https://example.invalid", "notes")
+            mockk<FirmwareVersion> { every { stringVersion } returns version }, "https://example.invalid", "notes", installsDirectly = true)
         fun watch(result: FirmwareUpdateCheckResult?): CommonConnectedDevice = mockk(relaxed = true) {
             every { identifier.asString } returns "AA:BB"
             every { serial } returns "SERIAL"
@@ -43,7 +44,7 @@ class WatchControlEventsTest {
             every { runningFwVersion } returns "v4.38.0"
             every { firmwareUpdateState } returns FirmwareUpdateStatus.NotInProgress.Idle()
             every { devConnectionActive } returns MutableStateFlow(false)
-            every { firmwareUpdateAvailable } returns FirmwareUpdateCheckState(false, result)
+            every { firmwareUpdateAvailable } returns firmwareCheckState(false, result)
         }
         val devices = MutableStateFlow<List<PebbleDevice>>(emptyList())
         val lp = mockk<LibPebble> { every { watches } returns devices }

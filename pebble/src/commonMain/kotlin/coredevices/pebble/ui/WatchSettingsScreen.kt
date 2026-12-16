@@ -282,6 +282,7 @@ import coreapp.pebble.generated.resources.settings_restore_system_app_positions_
 import coreapp.pebble.generated.resources.settings_search_languages
 import coreapp.pebble.generated.resources.settings_section_about
 import coreapp.pebble.generated.resources.settings_section_appearance
+import coreapp.pebble.generated.resources.settings_section_automation
 import coreapp.pebble.generated.resources.settings_section_battery
 import coreapp.pebble.generated.resources.settings_section_calendar
 import coreapp.pebble.generated.resources.settings_section_connectivity
@@ -2753,8 +2754,8 @@ fun rememberSettingsItemsState(navBarNav: NavBarNav?, snackbarDisplay: SnackbarD
                     },
                 ),
                 basicSettingsActionItem(
-                    title = "Tasker plugin bridge",
-                    description = "Approve apps and choose what Pebble shares with automation tools like Tasker",
+                    title = SettingsText("Tasker plugin bridge"),
+                    description = SettingsText("Approve apps and choose what Pebble shares with automation tools like Tasker"),
                     topLevelType = TopLevelType.Phone,
                     section = Section.Automation,
                     show = { platform == Platform.Android },

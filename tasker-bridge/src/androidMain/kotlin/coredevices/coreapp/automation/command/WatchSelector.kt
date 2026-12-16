@@ -2,6 +2,7 @@ package coredevices.coreapp.automation.command
 
 import co.touchlab.kermit.Logger
 import coredevices.coreapp.automation.ErrorCode
+import coredevices.coreapp.automation.loadedWatches
 import io.rebble.libpebblecommon.connection.CommonConnectedDevice
 import io.rebble.libpebblecommon.connection.KnownPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
@@ -10,11 +11,11 @@ import io.rebble.libpebblecommon.connection.LibPebble
 internal class WatchSelector(private val libPebble: LibPebble) {
     private val logger = Logger.withTag("AutomationBridge")
 
-    fun connected(selector: String?): CommonConnectedDevice? =
-        pick(libPebble.watches.value.filterIsInstance<CommonConnectedDevice>(), selector)
+    suspend fun connected(selector: String?): CommonConnectedDevice? =
+        pick(libPebble.loadedWatches().filterIsInstance<CommonConnectedDevice>(), selector)
 
-    fun known(selector: String?): KnownPebbleDevice? =
-        pick(libPebble.watches.value.filterIsInstance<KnownPebbleDevice>(), selector)
+    suspend fun known(selector: String?): KnownPebbleDevice? =
+        pick(libPebble.loadedWatches().filterIsInstance<KnownPebbleDevice>(), selector)
 
     fun noWatch(selector: String?): CommandResult {
         logger.d { "no matching watch for selector=$selector" }

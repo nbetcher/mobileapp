@@ -107,7 +107,7 @@ class CommandActuationTest {
     @Test fun appMessageDispatchPreservesTypesTransactionTargetAndAckNack() = runTest {
         val a = watch("A"); val b = watch("B"); val handler = handler(lp(a,b))
         val data = slot<AppMessageData>()
-        coEvery { b.sendAppMessage(capture(data)) } returns AppMessageResult.ACK(7u)
+        coEvery { b.sendAppMessage(capture(data)) } returns mockk<AppMessageResult.ACK>()
         val cmd = command(CommandCatalog.APPMESSAGE_SEND, "B", "uuid" to uuid.toString(), "dict_json" to """{"1":"0123","2":"","3":{"type":"uint","value":4294967295},"4":{"type":"bytes","value":[0,255]}}""")
         assertEquals("true", ok(handler.handle(cmd))["acked"])
         assertEquals(uuid, data.captured.uuid)
@@ -115,7 +115,7 @@ class CommandActuationTest {
         assertEquals("0123", data.captured.data[1]); assertEquals("", data.captured.data[2])
         assertEquals(UInt.MAX_VALUE, data.captured.data[3])
         assertContentEquals(byteArrayOf(0,-1), data.captured.data[4] as ByteArray)
-        coEvery { b.sendAppMessage(any()) } returns AppMessageResult.NACK(7u)
+        coEvery { b.sendAppMessage(any()) } returns mockk<AppMessageResult.NACK>()
         assertEquals("false", ok(handler.handle(cmd))["acked"])
         coVerify(exactly=0) { a.sendAppMessage(any()) }
     }
@@ -123,7 +123,7 @@ class CommandActuationTest {
     @Test fun appMessageDeadlineIsInsideExecutorDeadlineAndCancelsWork() = runTest {
         val b = watch("B"); var cancelled = false
         coEvery { b.sendAppMessage(any()) } coAnswers {
-            try { delay(10_000); AppMessageResult.ACK(7u) } finally { cancelled = true }
+            try { delay(10_000); mockk<AppMessageResult.ACK>() } finally { cancelled = true }
         }
         val start = currentTime
         failure(handler(lp(b)).handle(command(CommandCatalog.APPMESSAGE_SEND, "B", "uuid" to uuid.toString(), "dict_json" to """{"1":1}""")), ErrorCode.TIMEOUT)

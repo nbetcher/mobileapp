@@ -3,8 +3,11 @@ package coredevices.coreapp.automation.command
 import coredevices.coreapp.automation.AutomationFiles
 import coredevices.coreapp.automation.CommandEnvelope
 import coredevices.coreapp.automation.ErrorCode
+import coredevices.coreapp.automation.firmwareCheckState
+import coredevices.coreapp.automation.waitingToStart
 import io.mockk.*
 import io.rebble.libpebblecommon.connection.*
+import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
@@ -40,7 +43,7 @@ class WatchControlCommandsTest {
         every { identifier.asString } returns "address-$id"
         every { runningApp } returns MutableStateFlow(running)
         every { devConnectionActive } returns MutableStateFlow(false)
-        every { firmwareUpdateAvailable } returns FirmwareUpdateCheckState(false, available)
+        every { firmwareUpdateAvailable } returns firmwareCheckState(false, available)
         every { firmwareUpdateState } returns status
     }
 
@@ -64,6 +67,7 @@ class WatchControlCommandsTest {
         version = mockk<FirmwareVersion> { every { stringVersion } returns version },
         url = "https://example.invalid/fw.pbz",
         notes = "notes",
+        installsDirectly = true,
     )
 
     @Test fun rebootCoolsDownForSixtySecondsPerWatch() = runTest {
@@ -104,14 +108,14 @@ class WatchControlCommandsTest {
     @Test fun forcedCheckFinishesEvenWhenTheCheckingStateIsNeverSeen() = runTest {
         val a = watch("A")
         val earlier = instant - 1.hours
-        var state = FirmwareUpdateCheckState(false, FirmwareUpdateCheckResult.FoundNoUpdate, earlier)
+        var state = firmwareCheckState(false, FirmwareUpdateCheckResult.FoundNoUpdate, earlier)
         every { a.firmwareUpdateAvailable } answers { state }
         val devices = MutableStateFlow<List<PebbleDevice>>(listOf(a))
         val lp = mockk<LibPebble>(relaxed = true) { every { watches } returns devices }
         val commands = WatchControlCommands(lp, control, jobs, files, Cooldowns { nowMs }, clock)
         for ((next, status) in listOf(
-            FirmwareUpdateCheckState(false, FirmwareUpdateCheckResult.FoundNoUpdate, instant) to "none",
-            FirmwareUpdateCheckState(false, FirmwareUpdateCheckResult.UpdateCheckFailed("offline"), instant) to "failed",
+            firmwareCheckState(false, FirmwareUpdateCheckResult.FoundNoUpdate, instant) to "none",
+            firmwareCheckState(false, FirmwareUpdateCheckResult.UpdateCheckFailed("offline"), instant) to "failed",
         )) {
             backgroundScope.launch {
                 delay(100)
@@ -185,20 +189,20 @@ class WatchControlCommandsTest {
         assertEquals(ErrorCode.FIRMWARE_CHECK_STALE, failure(commands.run(CommandCatalog.WATCH_INSTALL_FIRMWARE)))
         every { control.firmwareCheckedAt(none) } returns instant - 1.hours
         assertEquals(ErrorCode.FIRMWARE_UPDATE_UNAVAILABLE, failure(commands.run(CommandCatalog.WATCH_INSTALL_FIRMWARE)))
-        verify(exactly = 0) { none.updateFirmware(any()) }
+        verify(exactly = 0) { none.updateFirmware(any(), any()) }
     }
 
     @Test fun installFirmwareStartsOnlyTheExpectedIdleUpdate() = runTest {
         val found = update("v4.38.2")
-        val busy = watch("B", found, FirmwareUpdateStatus.WaitingToStart(found))
+        val busy = watch("B", found, waitingToStart(found))
         assertEquals(ErrorCode.WATCH_BUSY, failure(commands(busy).run(CommandCatalog.WATCH_INSTALL_FIRMWARE)))
 
         val a = watch("A", found)
         val commands = commands(a)
         assertEquals(ErrorCode.INVALID_ARGS, failure(commands.run(CommandCatalog.WATCH_INSTALL_FIRMWARE, "version" to "v4.38.1")))
-        verify(exactly = 0) { a.updateFirmware(any()) }
+        verify(exactly = 0) { a.updateFirmware(any(), any()) }
         assertEquals("v4.38.2", ok(commands.run(CommandCatalog.WATCH_INSTALL_FIRMWARE, "version" to "v4.38.2"))["version"])
-        verify(exactly = 1) { a.updateFirmware(found) }
+        verify(exactly = 1) { a.updateFirmware(found, FirmwareUpdateTrigger.Ui) }
     }
 
     @Test fun prefsListWithLabelsValuesAndSupport() = runTest {

@@ -1,6 +1,7 @@
 package coredevices.coreapp.automation.command
 
 import coredevices.coreapp.automation.CommandEnvelope
+import coredevices.coreapp.automation.connectedEvent
 import coredevices.coreapp.automation.events.ConnectivityCollector
 import coredevices.coreapp.automation.events.EventDispatcher
 import io.mockk.Runs
@@ -14,10 +15,11 @@ import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.PebbleConnectionEvent
 import io.rebble.libpebblecommon.connection.PebbleDevice
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater
-import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimelineActionHandler
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.QuickLaunchSetting
 import io.rebble.libpebblecommon.database.entity.TimelineNotification
+import io.rebble.libpebblecommon.packets.blobdb.TimelineItem
+import io.rebble.libpebblecommon.services.blobdb.TimelineActionResult
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
@@ -66,7 +68,7 @@ class LibPebbleCommandHandlerTest {
     fun sendNotification_buildsActions_andCustomActionRoundTrips() = runTest {
         val lp = mockk<LibPebble>(relaxed = true)
         val notifSlot = slot<TimelineNotification>()
-        var capturedHandlers: Map<UByte, CustomTimelineActionHandler>? = null
+        var capturedHandlers: Map<UByte, (List<TimelineItem.Attribute>) -> TimelineActionResult>? = null
         coEvery { lp.sendNotification(capture(notifSlot), any()) } answers { capturedHandlers = secondArg() }
 
         val dispatcher = EventDispatcher(bootId = "test")
@@ -101,7 +103,7 @@ class LibPebbleCommandHandlerTest {
     @Test
     fun notificationActionFallbackAndOriginAreStable_withoutClaimingDelivery() = runTest {
         val lp = mockk<LibPebble>(relaxed = true)
-        var capturedHandlers: Map<UByte, CustomTimelineActionHandler>? = null
+        var capturedHandlers: Map<UByte, (List<TimelineItem.Attribute>) -> TimelineActionResult>? = null
         coEvery { lp.sendNotification(any(), any()) } answers { capturedHandlers = secondArg() }
         val dispatcher = EventDispatcher(bootId = "test")
         val handler = LibPebbleCommandHandler(lp, dispatcher)
@@ -170,7 +172,7 @@ class LibPebbleCommandHandlerTest {
 
         ConnectivityCollector(lp, dispatcher).start(backgroundScope)
         runCurrent() // let the collectors subscribe
-        connectionEvents.emit(PebbleConnectionEvent.PebbleConnectedEvent(fakeWatch("Q3050XYZ")))
+        connectionEvents.emit(connectedEvent(fakeWatch("Q3050XYZ")))
         runCurrent() // process the emission
 
         val events = dispatcher.since(0)

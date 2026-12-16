@@ -1,7 +1,6 @@
 package coredevices.coreapp.automation.command
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import coredevices.coreapp.automation.AutomationFiles
 import coredevices.coreapp.automation.CommandEnvelope
 import coredevices.coreapp.automation.ErrorCode
@@ -10,6 +9,7 @@ import io.rebble.libpebblecommon.connection.CommonConnectedDevice
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.FirmwareUpdateCheckResult
 import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
 import io.rebble.libpebblecommon.database.entity.WatchPref
 import kotlinx.coroutines.flow.first
@@ -103,14 +103,14 @@ class WatchControlCommands(
         return CommandResult.Ok(mapOf("serial" to device.serial, "uuid" to uuid.toString()))
     }
 
-    private fun screenshot(command: CommandEnvelope, clientIdentity: String): CommandResult {
+    private suspend fun screenshot(command: CommandEnvelope, clientIdentity: String): CommandResult {
         val device = pebble(command.watch) ?: return watches.noWatch(command.watch)
         if (clientIdentity.isBlank()) return noIdentity()
         if (!canReceiveJobResult(clientIdentity)) return noJobChannel()
         val jobId = jobs.start(command.type, device.identifier.asString, clientIdentity, device.toWatchRef(), SCREENSHOT_TIMEOUT_MS) {
             val image = device.takeScreenshot() ?: error("the watch returned no screenshot")
             val file = files.newFile("screenshots", "png")
-            file.outputStream().use { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            file.outputStream().use { Bitmap.createBitmap(image.pixels, image.width, image.height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
             mapOf("uri" to files.share(file, clientIdentity), "mime" to "image/png",
                 "width" to image.width.toString(), "height" to image.height.toString())
         } ?: return CommandResult.Failure(ErrorCode.WATCH_BUSY, "a screenshot of this watch is already in progress")
@@ -168,7 +168,7 @@ class WatchControlCommands(
         })
     }
 
-    private fun installFirmware(command: CommandEnvelope): CommandResult {
+    private suspend fun installFirmware(command: CommandEnvelope): CommandResult {
         val device = watches.connected(command.watch) ?: return watches.noWatch(command.watch)
         if (device.firmwareUpdateState !is FirmwareUpdateStatus.NotInProgress) {
             return CommandResult.Failure(ErrorCode.WATCH_BUSY, "a firmware update is already in progress")
@@ -187,7 +187,7 @@ class WatchControlCommands(
         if (expected != null && expected != update.version.stringVersion) {
             return invalid("the available update is ${update.version.stringVersion}, not $expected")
         }
-        device.updateFirmware(update)
+        device.updateFirmware(update, FirmwareUpdateTrigger.Ui)
         return CommandResult.Ok(mapOf("serial" to device.serial, "version" to update.version.stringVersion, "started" to "true"))
     }
 
@@ -223,7 +223,7 @@ class WatchControlCommands(
         })
     }
 
-    private fun gatherLogs(command: CommandEnvelope, clientIdentity: String): CommandResult {
+    private suspend fun gatherLogs(command: CommandEnvelope, clientIdentity: String): CommandResult {
         val device = watches.connected(command.watch) ?: return watches.noWatch(command.watch)
         if (clientIdentity.isBlank()) return noIdentity()
         if (!canReceiveJobResult(clientIdentity)) return noJobChannel()
@@ -236,7 +236,7 @@ class WatchControlCommands(
         return CommandResult.Ok(mapOf("serial" to device.serial, "job_id" to jobId))
     }
 
-    private fun factoryReset(command: CommandEnvelope): CommandResult {
+    private suspend fun factoryReset(command: CommandEnvelope): CommandResult {
         val device = pebble(command.watch) ?: return watches.noWatch(command.watch)
         if (command.args["confirm_serial"] != device.serial) {
             return invalid("'confirm_serial' must equal the target watch's serial")
@@ -245,7 +245,7 @@ class WatchControlCommands(
         return CommandResult.Ok(mapOf("serial" to device.serial, "factory_reset" to "started"))
     }
 
-    private fun pebble(selector: String?): ConnectedPebbleDevice? = watches.connected(selector) as? ConnectedPebbleDevice
+    private suspend fun pebble(selector: String?): ConnectedPebbleDevice? = watches.connected(selector) as? ConnectedPebbleDevice
 
     private fun invalid(message: String) = CommandResult.Failure(ErrorCode.INVALID_ARGS, message)
 
