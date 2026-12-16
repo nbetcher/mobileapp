@@ -1,6 +1,7 @@
 package coredevices.coreapp.di
 
 import AppUpdateTracker
+import CoreAppVersion
 import NextBugReportContext
 import com.russhwolf.settings.Settings
 import coredevices.CoreBackgroundSync
@@ -14,6 +15,7 @@ import coredevices.api.WisprFlowAuth
 import coredevices.coreapp.CommonAppDelegate
 import coredevices.coreapp.plugins.AppstorePluginStore
 import coredevices.pebble.config.ConfigPageClosedListener
+import coredevices.ring.agent.builtin_servlets.bugreport.BugReporter
 import coredevices.ring.agent.integrations.providers.DefaultDestinationPrompter
 import coredevices.pebble.health.HealthSyncTracker
 import coredevices.pebble.health.PlatformHealthSync
@@ -75,6 +77,7 @@ val utilModule = module {
 
     singleOf(::FileLogWriter)
     singleOf(::BugReportProcessor)
+    single { BugReporter(get<BugReportProcessor>()::newVoiceBugReport) }
     singleOf(::NextBugReportContext)
     singleOf(::CommonAppDelegate) bind CoreBackgroundSync::class
     singleOf(::PushMessaging)
@@ -133,5 +136,5 @@ val utilModule = module {
     single<UsersDao> { UsersDaoImpl({ get() }, get(), get(), get(), get()) }
     singleOf(::HealthSyncTracker)
     single { PlatformHealthSync(get(), get(), get(), lazy { get() }, get()) }
-    single { EngDashOtaApiImpl() } bind EngDashOtaApi::class
+    single { EngDashOtaApiImpl(appVersion = get<CoreAppVersion>().version) } bind EngDashOtaApi::class
 }

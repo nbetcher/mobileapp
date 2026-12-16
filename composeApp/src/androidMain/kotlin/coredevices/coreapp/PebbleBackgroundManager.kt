@@ -37,7 +37,7 @@ class PebbleBackgroundManager(
     }
 
     @Volatile
-    private var shouldBeRunning = false
+    private var shouldBeRunning: Boolean? = null
 
     private fun startBackground() {
         try {
@@ -67,17 +67,15 @@ class PebbleBackgroundManager(
         combine(
             commonPrefs.ringPaired,
             libIndex.rings,
-            coreConfigFlow.flow,
             libPebble.bluetoothEnabled,
             libPebble.watches,
-        ) { ringPaired, rings, config, btState, watches ->
+        ) { ringPaired, rings, btState, watches ->
             val ringRecover = rings.any { it is DiscoveredIndexDevice && it.isFailsafe }
             if (ringRecover) {
                 holdIndexEnabled = true
             }
             val ringActive = (ringPaired != null || ringRecover || holdIndexEnabled) && btState.enabled()
-            val watchKeepAlive = config.androidForegroundServiceForWatchConnectionV2 &&
-                btState.enabled() &&
+            val watchKeepAlive = btState.enabled() &&
                 watches.any { it is ActiveDevice }
             ringActive || watchKeepAlive
         }
@@ -99,14 +97,16 @@ class PebbleBackgroundManager(
      * have failed while backgrounded.
      */
     fun retryStartIfNeeded() {
-        if (shouldBeRunning && !isRunning.value) {
+        if (shouldBeRunning == true && !isRunning.value) {
             logger.i { "App foregrounded; retrying background service start (was not running)" }
             startBackground()
         }
     }
 
-    fun onServiceStarted() {
+    /** Returns false if the service should stop: it started after we'd already decided it shouldn't run. */
+    fun onServiceStarted(): Boolean {
         _isRunning.value = true
+        return shouldBeRunning != false
     }
 
     fun onServiceStopped() {

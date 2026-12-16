@@ -22,6 +22,7 @@ import io.rebble.libpebblecommon.database.dao.ValueParams
 import io.rebble.libpebblecommon.database.dao.VibePatternDao
 import io.rebble.libpebblecommon.database.dao.WatchPrefRealDao
 import io.rebble.libpebblecommon.database.dao.WeatherAppRealDao
+import io.rebble.libpebblecommon.database.entity.watchReceivesWatchPrefs
 import io.rebble.libpebblecommon.database.entity.AppPrefsEntryDao
 import io.rebble.libpebblecommon.database.dao.HealthSettingsEntryRealDao
 import io.rebble.libpebblecommon.database.entity.HealthStatDao
@@ -57,7 +58,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-data class BlobDbDaos(
+internal data class BlobDbDaos(
     private val lockerEntryDao: LockerEntryRealDao,
     private val notificationsDao: TimelineNotificationRealDao,
     private val timelinePinDao: TimelinePinRealDao,
@@ -92,19 +93,19 @@ data class BlobDbDaos(
     fun getNotificationRuleDao(): io.rebble.libpebblecommon.database.dao.NotificationRuleDao = notificationRuleDao
 }
 
-interface TimeProvider {
+internal interface TimeProvider {
     fun now(): Instant
 }
 
-class RealTimeProvider : TimeProvider {
+internal class RealTimeProvider : TimeProvider {
     override fun now(): Instant = Clock.System.now()
 }
 
 @Serializable
-data class DevicesWhichHaveSyncedSettings(val identifiers: Set<String>)
+internal data class DevicesWhichHaveSyncedSettings(val identifiers: Set<String>)
 
 @OptIn(ExperimentalSettingsApi::class)
-class BlobDB(
+internal class BlobDB(
     private val watchScope: ConnectionCoroutineScope,
     private val blobDBService: BlobDBService,
     private val identifier: PebbleIdentifier,
@@ -324,6 +325,16 @@ class BlobDB(
         }
     }
 
+    // Inserts into the legacy HealthParams DB come back from the watch as changes made on the watch.
+    private fun insertDatabaseFor(database: BlobDatabase, params: ValueParams): BlobDatabase =
+        if (database == BlobDatabase.HealthParams &&
+            watchReceivesWatchPrefs(params.capabilities, params.libPebbleConfigFlow.value)
+        ) {
+            BlobDatabase.WatchPrefs
+        } else {
+            database
+        }
+
     private fun loadDevicePreviousSettingsSyncState() =
         settings.decodeValue(PREF_KEY_DEVICES_HAVE_SYNCED_SETTINGS, DevicesWhichHaveSyncedSettings(emptySet()))
 
@@ -342,17 +353,27 @@ class BlobDB(
         params: ValueParams,
         blobDbVersion: Int,
     ) {
-        val value = item.record.value(params)
         val key = item.record.key()
         val keyString = key.keyAsString(db.databaseId())
+        if (item.record.skipForWatch(params)) {
+            logger.d { "handleInsert: skipping for this watch: ${db.databaseId()} $keyString" }
+            db.markSyncedToWatch(
+                transport = identifier.asString,
+                item = item,
+                hashcode = item.recordHashcode,
+            )
+            return
+        }
+        val value = item.record.value(params)
         if (value == null) {
             logger.d { "handleInsert: value is null: ${db.databaseId()} $keyString" }
             return
         }
+        val database = insertDatabaseFor(db.databaseId(), params)
         if (notificationConfigFlow.value.obfuscateContent) {
-            logger.d("insert: ${db.databaseId()} $key ($keyString) hashcode: ${item.recordHashcode}")
+            logger.d("insert: $database $key ($keyString) hashcode: ${item.recordHashcode}")
         } else {
-            logger.d("insert: ${db.databaseId()} $keyString - $item")
+            logger.d("insert: $database $keyString - $item")
         }
         val timestamp = item.record.timestamp()
         val command = when {
@@ -360,7 +381,7 @@ class BlobDB(
                 logger.v { "inserting with timestamp: $timestamp" }
                 BlobCommand.InsertWithTimestampCommand(
                     token = generateToken(),
-                    database = db.databaseId(),
+                    database = database,
                     key = key,
                     value = value,
                     timestamp = timestamp,
@@ -368,7 +389,7 @@ class BlobDB(
             }
             timestamp == null || db.databaseId().supportsLegacyInsert -> BlobCommand.InsertCommand(
                 token = generateToken(),
-                database = db.databaseId(),
+                database = database,
                 key = key,
                 value = value,
             )
@@ -385,16 +406,18 @@ class BlobDB(
         if (db.databaseId() == BlobDatabase.WatchPrefs) {
             prefSupport.recordInsertResult(key.toByteArray().decodeToString().trimEnd(NUL_CHAR), result?.responseValue)
         }
-        when (result?.responseValue) {
-            BlobResponse.BlobStatus.Success,
-            // Stale = mark as synced (watch will never accept this record)
-            BlobResponse.BlobStatus.DataStale-> db.markSyncedToWatch(
+        val markSynced = when (result?.responseValue) {
+            BlobResponse.BlobStatus.Success -> true
+            // Firmware also returns stale for pref keys it doesn't know (yet), so keep retrying those.
+            BlobResponse.BlobStatus.DataStale -> db.databaseId() != BlobDatabase.WatchPrefs
+            else -> false
+        }
+        if (markSynced) {
+            db.markSyncedToWatch(
                 transport = identifier.asString,
                 item = item,
                 hashcode = item.recordHashcode,
             )
-
-            else -> Unit
         }
     }
 

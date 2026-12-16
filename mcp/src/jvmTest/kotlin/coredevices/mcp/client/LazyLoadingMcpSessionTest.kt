@@ -4,6 +4,7 @@ import coredevices.mcp.BuiltInMcpTool
 import coredevices.mcp.SessionContext
 import coredevices.mcp.data.SemanticResult
 import coredevices.mcp.data.ToolCallResult
+import io.modelcontextprotocol.kotlin.sdk.types.McpJson
 import io.modelcontextprotocol.kotlin.sdk.types.Tool
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.coroutines.CompletableDeferred
@@ -236,6 +237,56 @@ class LazyLoadingMcpSessionTest {
     }
 
     @Test
+    fun summaryCoversToolsThatAreNotLoaded() = runBlocking {
+        val session = LazyLoadingMcpSession(
+            listOf(integration("notes", 1), integration("crm", 7)), this, eagerIntegrations = setOf("notes"), lazyLoadThreshold = 8
+        )
+        assertEquals(listOf("notes__tool_0", "tool_loader__load_tools", "tool_loader__search_tools"), session.listTools().names())
+        assertEquals(
+            McpJson.parseToJsonElement(
+                """[
+                    {"name": "notes", "tool_count": 1, "sample_tools": [{"name": "tool_0", "description": "Does thing 0"}]},
+                    {"name": "crm", "tool_count": 7, "sample_tools": [
+                        {"name": "tool_0", "description": "Does thing 0"},
+                        {"name": "tool_1", "description": "Does thing 1"},
+                        {"name": "tool_2", "description": "Does thing 2"},
+                        {"name": "tool_3", "description": "Does thing 3"},
+                        {"name": "tool_4", "description": "Does thing 4"},
+                        {"name": "tool_5", "description": "Does thing 5"}
+                    ]}
+                ]"""
+            ),
+            session.summarizeTools()
+        )
+    }
+
+    @Test
+    fun toolDescriptionsAreCutToTheirIntegrationsLength() = runBlocking {
+        val long = "Sends a message to a contact. Use when asked to text someone."
+        val terse = object : BuiltInMcpIntegration("remote", listOf(FakeTool("send", long))) {
+            override val toolSummaryLength = 30
+        }
+        val session = LazyLoadingMcpSession(
+            listOf(integration("builtin", "send" to long), terse, integration("crm", 5)), this,
+            eagerIntegrations = setOf("builtin"), lazyLoadThreshold = 5
+        )
+
+        val descriptions = session.summarizeTools().map { group ->
+            group.jsonObject.getValue("sample_tools").jsonArray.first().jsonObject.getValue("description").jsonPrimitive.content
+        }
+        assertEquals(listOf(long, "Sends a message to a contact.…", "Does thing 0"), descriptions)
+        assertContains(
+            session.listTools().loader().tool.definition.description!!,
+            "- remote (1 tools): send (Sends a message to a contact.…)"
+        )
+    }
+
+    @Test
+    fun summaryOfASessionWithoutToolsIsEmpty() = runBlocking {
+        assertEquals(JsonArray(emptyList()), McpSession(emptyList(), this).summarizeTools())
+    }
+
+    @Test
     fun samplesSpanNamespacesAndTrimDescriptions() {
         val long = "A description that is definitely longer than fifty characters in total"
         val catalog = ToolCatalog(
@@ -246,7 +297,7 @@ class LazyLoadingMcpSessionTest {
                 "pulls__merge" to null,
                 "pulls__list" to "List pulls",
                 "repos__get" to "  Get a repo  ",
-            ).map { (name, description) -> McpSessionTool("github", FakeTool(name, description)) }
+            ).map { (name, description) -> McpSessionTool("github", FakeTool(name, description), summaryLength = 50) }
         )
         assertEquals(
             "- github (6 tools): issues__create (A description that is definitely longer than fift…), pulls__merge, repos__get (Get a repo) and 3 more",

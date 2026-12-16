@@ -28,13 +28,13 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-data class TimestampedPosition(
+internal data class TimestampedPosition(
     val timestamp: Instant,
     val positionMs: Long,
     val rate: Float,
 )
 
-data class PlaybackStateData(
+internal data class PlaybackStateData(
     val state: PlaybackState,
     val trackPosMs: UInt,
     val playbackRatePct: UInt,
@@ -43,7 +43,7 @@ data class PlaybackStateData(
     val skipSeeksWithinTrack: Boolean,
 ) {
     companion object {
-        val DEFAULT = PlaybackStateData(
+        val DEFAULT: PlaybackStateData = PlaybackStateData(
             state = PlaybackState.Paused,
             trackPosMs = 0u,
             playbackRatePct = 0u,
@@ -54,7 +54,7 @@ data class PlaybackStateData(
     }
 }
 
-class MusicControlManager(
+internal class MusicControlManager(
     private val watchScope: ConnectionCoroutineScope,
     private val musicControlService: MusicService,
     private val imagingService: ImagingService,
@@ -122,17 +122,14 @@ class MusicControlManager(
         if (request !is Imaging.AlbumArtRequest) return null
         val title = request.title.get()
         val artist = request.artist.get()
+        if (title.isEmpty() && artist.isEmpty()) return null
         val art = try {
-            if (matchesCurrentTrack(title, artist)) {
-                systemMusicControl.getAlbumArt(
-                    title = title,
-                    artist = artist,
-                    width = request.width.get().toInt(),
-                    height = request.height.get().toInt(),
-                )
-            } else {
-                null
-            }
+            systemMusicControl.getAlbumArt(
+                title = title,
+                artist = artist,
+                width = request.width.get().toInt(),
+                height = request.height.get().toInt(),
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

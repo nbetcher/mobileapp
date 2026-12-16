@@ -52,7 +52,7 @@ import kotlin.time.Instant
 /**
  * Singleton to handle sending notifications cleanly, as well as TODO: receiving/acting on action events
  */
-class SystemService(
+internal class SystemService(
     private val protocolHandler: PebbleProtocolHandler,
     private val scope: ConnectionCoroutineScope,
     private val phoneCapabilities: PhoneCapabilities,
@@ -62,6 +62,7 @@ class SystemService(
     ConnectedPebble.Debug, ConnectedPebble.Time {
     private val logger = Logger.withTag("SystemService")
     private val lastSentTimezoneId: AtomicReference<String> = AtomicReference(TimeZone.currentSystemDefault().id)
+    private val lastSentUtcOffsetMinutes: AtomicReference<Long?> = AtomicReference(null)
 
     // The watch RTC crystal drifts; re-sync periodically while connected.
     private val timeSyncInterval = 1.hours
@@ -75,6 +76,7 @@ class SystemService(
         null
     private var firmwareUpdateStatusResponseCallback: CompletableDeferred<SystemMessage.FirmwareUpdateStatusResponse>? =
         null
+    private var getTimeCallback: CompletableDeferred<TimeMessage.GetTimeResponse>? = null
 
     suspend fun requestWatchVersion(): WatchInfo {
         val callback = CompletableDeferred<WatchVersionResponse>()
@@ -200,7 +202,7 @@ class SystemService(
         scope.launch {
             while (true) {
                 delay(timeSyncInterval)
-                updateTime()
+                updateTimeIfWatchDrifted()
             }
         }
         scope.launch {
@@ -235,6 +237,11 @@ class SystemService(
                         firmwareUpdateStatusResponseCallback = null
                     }
 
+                    is TimeMessage.GetTimeResponse -> {
+                        getTimeCallback?.complete(packet)
+                        getTimeCallback = null
+                    }
+
                     is TimeMessage.GetTimeUtcRequest-> {
                         updateTime()
                     }
@@ -255,6 +262,7 @@ class SystemService(
         val timeUtcSeconds = (time + 500.milliseconds).epochSeconds
         val tzOffsetMinutes = timeZone.offsetAt(time).totalSeconds.seconds.inWholeMinutes
         logger.v("time=$time timeZone=$timeZone timeUtcSeconds=$timeUtcSeconds tzOffsetMinutes=$tzOffsetMinutes")
+        lastSentUtcOffsetMinutes.store(tzOffsetMinutes)
         protocolHandler.send(
             TimeMessage.SetUTC(
                 unixTime = timeUtcSeconds.toUInt(),
@@ -279,6 +287,31 @@ class SystemService(
         return if (abs(skew) <= MAX_TIME_SKEW_SECONDS) TimeSyncResult.Success(skew) else TimeSyncResult.Mismatch(skew)
     }
 
+    // A SetUTC queued just before iOS suspends the app can arrive minutes later, setting a stale
+    // time, so only send one when the watch is actually off, and read the clock after it replies.
+    private suspend fun updateTimeIfWatchDrifted() {
+        val callback = CompletableDeferred<TimeMessage.GetTimeResponse>()
+        getTimeCallback = callback
+        protocolHandler.send(TimeMessage.GetTimeRequest())
+        val response = withTimeoutOrNull(GET_TIME_TIMEOUT) { callback.await() }
+        if (response == null) {
+            logger.w("No GetTimeResponse from watch")
+            return
+        }
+        val now = Clock.System.now()
+        val drift = now - Instant.fromEpochSeconds(response.time.get().toLong())
+        val timeZone = TimeZone.currentSystemDefault()
+        val tzOffsetMinutes = timeZone.offsetAt(now).totalSeconds.seconds.inWholeMinutes
+        val zoneUnchanged = timeZone.id == lastSentTimezoneId.load() &&
+            tzOffsetMinutes == lastSentUtcOffsetMinutes.load()
+        if (drift.absoluteValue < MAX_WATCH_TIME_DRIFT && zoneUnchanged) {
+            logger.d("Watch time drift=$drift, not updating")
+            return
+        }
+        logger.d("Watch time drift=$drift zoneUnchanged=$zoneUnchanged")
+        updateTime()
+    }
+
     override suspend fun updateTimeIfNeeded() {
         val currentTz = TimeZone.currentSystemDefault().id
         val previousTz = lastSentTimezoneId.load()
@@ -293,10 +326,12 @@ class SystemService(
 private val FIRMWARE_UPDATE_STATUS_TIMEOUT = 15.seconds
 private val TIME_READBACK_TIMEOUT = 5.seconds
 private const val MAX_TIME_SKEW_SECONDS = 2L
+private val GET_TIME_TIMEOUT = 10.seconds
+private val MAX_WATCH_TIME_DRIFT = 2.seconds
 
 private val FIRMWARE_VERSION_REGEX = Regex("v?([0-9]+)\\.([0-9]+)(?:\\.([0-9]+))?(?:-(.*))?")
 
-data class FirmwareVersion(
+public data class FirmwareVersion(
     val stringVersion: String,
     val timestamp: Instant,
     val major: Int,
@@ -330,8 +365,8 @@ data class FirmwareVersion(
         return code() + timestamp.hashCode()
     }
 
-    companion object {
-        fun from(
+    public companion object {
+        public fun from(
             tag: String,
             isRecovery: Boolean,
             gitHash: String,
@@ -362,7 +397,7 @@ data class FirmwareVersion(
             )
         }
 
-        fun FirmwareVersion.slot(): Int? = when {
+        internal fun FirmwareVersion.slot(): Int? = when {
             isDualSlot && isSlot0 -> 0
             isDualSlot && !isSlot0 -> 1
             else -> null
@@ -370,7 +405,7 @@ data class FirmwareVersion(
     }
 }
 
-fun WatchFirmwareVersion.firmwareVersion(): FirmwareVersion? {
+internal fun WatchFirmwareVersion.firmwareVersion(): FirmwareVersion? {
     val properties = FirmwareProperty.fromFlags(flags.get())
     Logger.d { "WatchFirmwareVersion flags = ${flags.get()}" }
     return FirmwareVersion.from(
@@ -383,7 +418,7 @@ fun WatchFirmwareVersion.firmwareVersion(): FirmwareVersion? {
     )
 }
 
-data class WatchInfo(
+public data class WatchInfo(
     val runningFwVersion: FirmwareVersion,
     val recoveryFwVersion: FirmwareVersion?,
     val platform: WatchHardwarePlatform,
@@ -415,7 +450,7 @@ private val FwVersionSupportsCustomVibePatterns = FirmwareVersion(
     isSlot0 = false,
 )
 
-fun WatchVersionResponse.watchInfo(color: WatchColor): WatchInfo {
+internal fun WatchVersionResponse.watchInfo(color: WatchColor): WatchInfo {
     val runningFwVersion = running.firmwareVersion()
     checkNotNull(runningFwVersion)
     val recoveryFwVersion = recovery.firmwareVersion()
@@ -463,7 +498,7 @@ fun WatchVersionResponse.watchInfo(color: WatchColor): WatchInfo {
     )
 }
 
-fun ByteArray.toMacAddressString(): String {
+internal fun ByteArray.toMacAddressString(): String {
     require(size == 6) { "MAC address must be 6 bytes long" }
     return reversed().joinToString(":") { byte ->
         val intRepresentation = byte.toInt() and 0xFF

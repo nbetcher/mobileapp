@@ -9,16 +9,22 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
 import androidx.core.net.toUri
+import coredevices.ring.R
 import kotlin.math.roundToInt
 
 const val INDEX_TRANSFER_NOTIFICATION_CHANNEL_ID = "index_transfer"
-const val INDEX_TRANSFER_NOTIFICATION_CHANNEL_NAME = "Index Recordings"
 const val INDEX_ACTION_NOTIFICATION_CHANNEL_ID = "index_action"
-const val INDEX_ACTION_NOTIFICATION_CHANNEL_NAME = "Index Action"
+const val INDEX_PROBLEM_NOTIFICATION_CHANNEL_ID = "index_problem"
 
 private fun IndexNotificationChannel.channelId() = when (this) {
     IndexNotificationChannel.Default -> INDEX_TRANSFER_NOTIFICATION_CHANNEL_ID
     IndexNotificationChannel.IndexAction -> INDEX_ACTION_NOTIFICATION_CHANNEL_ID
+    IndexNotificationChannel.Problem -> INDEX_PROBLEM_NOTIFICATION_CHANNEL_ID
+}
+
+private fun IndexNotificationChannel.groupKey() = when (this) {
+    IndexNotificationChannel.Default, IndexNotificationChannel.IndexAction -> "index_transfer"
+    IndexNotificationChannel.Problem -> "index_problem"
 }
 
 actual class PlatformIndexNotificationManager(
@@ -33,33 +39,44 @@ actual class PlatformIndexNotificationManager(
         val manager = NotificationManagerCompat.from(context)
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(INDEX_TRANSFER_NOTIFICATION_CHANNEL_ID, NotificationManager.IMPORTANCE_DEFAULT)
-                .setName(INDEX_TRANSFER_NOTIFICATION_CHANNEL_NAME)
+                .setName(context.getString(R.string.index_transfer_channel_name))
                 .build()
         )
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(INDEX_ACTION_NOTIFICATION_CHANNEL_ID, NotificationManager.IMPORTANCE_DEFAULT)
-                .setName(INDEX_ACTION_NOTIFICATION_CHANNEL_NAME)
+                .setName(context.getString(R.string.index_action_channel_name))
+                .build()
+        )
+        manager.createNotificationChannel(
+            NotificationChannelCompat.Builder(INDEX_PROBLEM_NOTIFICATION_CHANNEL_ID, NotificationManager.IMPORTANCE_HIGH)
+                .setName(context.getString(R.string.index_problem_channel_name))
+                .setDescription(context.getString(R.string.index_problem_channel_description))
+                .setImportance(NotificationManager.IMPORTANCE_HIGH)
                 .build()
         )
         channelsCreated = true
     }
 
-    private fun buildDebugNotification(channelId: String) =
-        NotificationCompat.Builder(context, channelId)
+    private fun buildDebugNotification(channel: IndexNotificationChannel) =
+        NotificationCompat.Builder(context, channel.channelId())
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setGroup("index_transfer")
+            .setGroup(channel.groupKey())
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setAutoCancel(true)
     actual fun notify(notification: GenericNotification) {
         ensureChannels()
-        val uriIntent = notification.deepLink?.let {
-            Intent(context, Class.forName("coredevices.coreapp.MainActivity")).apply {
-                data = it.toUri()
-                action = Intent.ACTION_VIEW
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val uriIntent = notification.deepLink?.toUri()?.let { uri ->
+            if (uri.scheme == "https" || uri.scheme == "http") {
+                Intent(Intent.ACTION_VIEW, uri)
+            } else {
+                Intent(context, Class.forName("coredevices.coreapp.MainActivity")).apply {
+                    data = uri
+                    action = Intent.ACTION_VIEW
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
             }
         }
-        val notif = buildDebugNotification(notification.channel.channelId())
+        val notif = buildDebugNotification(notification.channel)
             .setContentTitle(notification.title)
             .setContentText(notification.contentText)
             .apply {

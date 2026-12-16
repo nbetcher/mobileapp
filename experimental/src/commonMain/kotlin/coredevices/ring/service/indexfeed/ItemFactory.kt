@@ -55,6 +55,7 @@ class ItemFactory {
         is SemanticResult.ListItemCreation,
         is SemanticResult.SupportingData,
         is SemanticResult.RequiresConfirmation,
+        is SemanticResult.ValidationFailure,
         is SemanticResult.UserDenied,
         is SemanticResult.GenericSuccess,
         is SemanticResult.GenericFailure -> null
@@ -69,6 +70,7 @@ class ItemFactory {
         dueAt: Instant?,
         toolCallId: String?,
         notifyBeforeMillis: Long? = null,
+        place: String? = null,
     ): ItemDocument = createItem(
         createdAt = createdAt,
         title = title,
@@ -80,6 +82,7 @@ class ItemFactory {
             repeat = "one_time",
             notification = "push",
             notifyBeforeMillis = notifyBeforeMillis,
+            place = place,
         ),
     )
 

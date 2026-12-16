@@ -23,7 +23,7 @@ private val logger = Logger.withTag("HealthDataParser")
  * @param itemSize Size of each data item in bytes
  * @return List of parsed health data entities ready for database insertion
  */
-fun parseStepsData(payload: ByteArray, itemSize: UShort): List<HealthDataEntity> {
+internal fun parseStepsData(payload: ByteArray, itemSize: UShort): List<HealthDataEntity> {
     if (payload.isEmpty() || itemSize.toInt() == 0) {
         logger.w { "Cannot parse steps data: empty payload or zero item size" }
         return emptyList()
@@ -50,10 +50,13 @@ fun parseStepsData(payload: ByteArray, itemSize: UShort): List<HealthDataEntity>
         val sampleSize = buffer.getUByte().toInt()
         val recordNum = buffer.getUByte()
 
-        val isNewerVersion = version > VERSION_FW_4_3 && sampleSize >= VERSION_FW_4_3_SAMPLE_SIZE
-        if (!SUPPORTED_STEP_VERSIONS.contains(version) && !isNewerVersion) {
+        val isNewerVersion = version > VERSION_FW_4_3 && version <= MAX_STEP_VERSION &&
+            sampleSize >= VERSION_FW_4_3_SAMPLE_SIZE
+        val headerSize = buffer.readPosition - itemStart
+        val fitsInItem = headerSize + recordNum.toInt() * sampleSize <= itemSize.toInt()
+        if ((!SUPPORTED_STEP_VERSIONS.contains(version) && !isNewerVersion) || !fitsInItem) {
             logger.w {
-                "Unsupported health steps record version=$version, skipping packet $i of $packetCount"
+                "Unsupported health steps record version=$version sampleSize=$sampleSize recordNum=$recordNum, skipping packet $i of $packetCount"
             }
             // Skip to next packet instead of aborting entire payload
             val consumed = buffer.readPosition - itemStart
@@ -159,7 +162,7 @@ fun parseStepsData(payload: ByteArray, itemSize: UShort): List<HealthDataEntity>
  * @param itemSize Size of each data item in bytes
  * @return List of parsed overlay data entities ready for database insertion
  */
-fun parseOverlayData(payload: ByteArray, itemSize: UShort): List<OverlayDataEntity> {
+internal fun parseOverlayData(payload: ByteArray, itemSize: UShort): List<OverlayDataEntity> {
     if (payload.isEmpty() || itemSize.toInt() == 0) {
         logger.w { "Cannot parse overlay data: empty payload or zero item size" }
         return emptyList()
@@ -254,6 +257,8 @@ private val VERSION_FW_4_0: UShort = 7u
 private val VERSION_FW_4_1: UShort = 12u
 private val VERSION_FW_4_3: UShort = 13u
 private const val VERSION_FW_4_3_SAMPLE_SIZE = 16
+// Firmware static_asserts ALG_DLS_MINUTES_RECORD_VERSION <= 225
+private val MAX_STEP_VERSION: UShort = 225u
 private val SUPPORTED_STEP_VERSIONS = setOf(
     VERSION_FW_3_10_AND_BELOW,
     VERSION_FW_3_11,

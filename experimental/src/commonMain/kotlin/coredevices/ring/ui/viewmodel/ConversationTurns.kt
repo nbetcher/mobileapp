@@ -1,12 +1,31 @@
 package coredevices.ring.ui.viewmodel
 
+import androidx.compose.runtime.Composable
+import coreapp.ring.generated.resources.Res
+import coreapp.ring.generated.resources.tool_call_called
+import coreapp.ring.generated.resources.tool_call_called_tool
+import coreapp.ring.generated.resources.tool_call_calling
+import coreapp.ring.generated.resources.tool_call_calling_tool
+import coreapp.ring.generated.resources.tool_call_loaded_mcp
+import coreapp.ring.generated.resources.tool_call_loading_mcp
+import coreapp.ring.generated.resources.tool_call_read_sources
+import coreapp.ring.generated.resources.tool_call_reading_sources
+import coreapp.ring.generated.resources.tool_calls_called
+import coreapp.ring.generated.resources.tool_calls_calling
+import coredevices.indexai.data.entity.AnswerSource
 import coredevices.indexai.data.entity.ConversationMessageEntity
 import coredevices.indexai.data.entity.MessageRole
+import coredevices.indexai.data.entity.MessageTag
+import coredevices.indexai.data.entity.answerTag
 import coredevices.indexai.data.entity.RecordingEntryEntity
 import coredevices.mcp.client.LazyLoadingMcpSession
 import coredevices.mcp.data.SemanticResult
 import coredevices.ring.agent.IndexAgentCactus
+import coredevices.ring.agent.confirmation.confirmationRequest
 import coredevices.ring.agent.builtin_servlets.plugins.ReadSourceTool
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** A conversation as the recording details screen lays it out: one entry per user or assistant turn. */
 sealed class ConversationTurn {
@@ -28,12 +47,34 @@ sealed class ConversationTurn {
 
 sealed class AssistantPart {
     data class Reply(val text: String) : AssistantPart()
+    /** A search answer: [headline] is the answer in one line and [detail] what follows it, if anything. */
+    data class Answer(val headline: String, val detail: String, val sites: List<CitedSite>) : AssistantPart() {
+        val text: String get() = listOf(headline, detail).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
     /** Calls whose result is shown as a chip. */
     data class Actions(val actions: List<RecordingAction>) : AssistantPart()
     /** Intermediate calls (lookups with no user-facing result), shown collapsed. */
     data class ToolCalls(val steps: List<ToolCallStep>) : AssistantPart()
     /** A call the agent is waiting for the user to allow or deny. */
     data class Confirmation(val callId: String, val request: SemanticResult.RequiresConfirmation) : AssistantPart()
+}
+
+/** A site an answer cites: [url] is the first page found on it. */
+data class CitedSite(val name: String, val url: String, val favicon: String?)
+
+fun citedSites(sources: List<AnswerSource>): List<CitedSite> = sources
+    .groupBy { source -> source.siteName?.takeIf { it.isNotBlank() } ?: hostOf(source.url) }
+    .map { (name, pages) -> CitedSite(name, pages.first().url, pages.firstNotNullOfOrNull { it.favicon }) }
+
+private const val MAX_CITED_SITES = 6
+
+private fun hostOf(url: String): String =
+    url.substringAfter("://").substringBefore('/').removePrefix("www.")
+
+private fun answerPart(content: String, tag: MessageTag.AnswerResponse): AssistantPart.Answer {
+    val headline = tag.cliffsnotes?.takeIf { content.startsWith(it) } ?: content
+    val sites = citedSites(tag.sources).take(MAX_CITED_SITES)
+    return AssistantPart.Answer(headline, content.removePrefix(headline).trim(), sites)
 }
 
 /** One intermediate tool call; [done] once its result message exists, [summary] from its result if any. */
@@ -48,29 +89,37 @@ data class ToolCallStep(
 data class ToolCallLabel(val active: String, val done: String)
 
 private val customToolCallLabels = mapOf(
-    ReadSourceTool.TOOL_NAME to ToolCallLabel("Reading data sources", "Read data sources"),
-    LazyLoadingMcpSession.LOAD_TOOLS_NAME to ToolCallLabel("Loading MCP plugin", "Loaded MCP plugin"),
+    ReadSourceTool.TOOL_NAME to (Res.string.tool_call_reading_sources to Res.string.tool_call_read_sources),
+    LazyLoadingMcpSession.LOAD_TOOLS_NAME to (Res.string.tool_call_loading_mcp to Res.string.tool_call_loaded_mcp),
 )
 
+// MCP tools are namespaced as `<integration>__<tool>`.
+internal fun customToolCallLabel(toolName: String?): Pair<StringResource, StringResource>? =
+    customToolCallLabels[toolName?.substringAfterLast("__")]
+
+@Composable
 fun toolCallLabel(toolName: String?): ToolCallLabel {
-    // MCP tools are namespaced as `<integration>__<tool>`.
-    customToolCallLabels[toolName?.substringAfterLast("__")]?.let { return it }
-    val tool = humanizeToolName(toolName)?.replaceFirstChar { it.lowercase() } ?: "tool"
-    return ToolCallLabel("Calling $tool", "Called $tool")
+    customToolCallLabel(toolName)?.let { (active, done) ->
+        return ToolCallLabel(stringResource(active), stringResource(done))
+    }
+    val tool = humanizeToolName(toolName)?.replaceFirstChar { it.lowercase() }
+        ?: return ToolCallLabel(stringResource(Res.string.tool_call_calling_tool), stringResource(Res.string.tool_call_called_tool))
+    return ToolCallLabel(stringResource(Res.string.tool_call_calling, tool), stringResource(Res.string.tool_call_called, tool))
 }
 
-fun toolCallLabel(step: ToolCallStep): ToolCallLabel {
-    val label = toolCallLabel(step.toolName)
-    return step.summary?.let { label.copy(done = it) } ?: label
-}
+@Composable
+fun toolCallLabel(step: ToolCallStep): ToolCallLabel = toolCallLabel(step.toolName).withSummary(step.summary)
+
+internal fun ToolCallLabel.withSummary(summary: String?): ToolCallLabel = summary?.let { copy(done = it) } ?: this
 
 /** Header for a group of steps: the single step's label, or a count once there are several. */
+@Composable
 fun toolCallsLabel(steps: List<ToolCallStep>, active: Boolean): String {
     val single = steps.singleOrNull()?.let { toolCallLabel(it) }
     return when {
         single != null -> if (active) single.active else single.done
-        active -> "Calling ${steps.size} tools"
-        else -> "Called ${steps.size} tools"
+        active -> pluralStringResource(Res.plurals.tool_calls_calling, steps.size, steps.size)
+        else -> pluralStringResource(Res.plurals.tool_calls_called, steps.size, steps.size)
     }
 }
 
@@ -127,10 +176,13 @@ fun conversationTurns(
             }
             MessageRole.assistant -> {
                 if (doc.language_model_used?.startsWith(IndexAgentCactus.LANGUAGE_MODEL_PREFIX) == true) offline = true
-                doc.content?.trim()?.takeIf { it.isNotBlank() }?.let { parts += AssistantPart.Reply(it) }
+                doc.content?.trim()?.takeIf { it.isNotBlank() }?.let { content ->
+                    val searchAnswer = doc.answerTag?.takeIf { it.cliffsnotes != null || it.sources.isNotEmpty() }
+                    parts += searchAnswer?.let { answerPart(content, it) } ?: AssistantPart.Reply(content)
+                }
                 for (call in doc.tool_calls.orEmpty()) {
                     val action = actionsByCall[call.id]
-                    val confirmation = action?.result as? SemanticResult.RequiresConfirmation
+                    val confirmation = action?.result?.confirmationRequest
                     when {
                         confirmation != null -> parts += AssistantPart.Confirmation(call.id, confirmation)
                         action != null && !action.intermediate -> addResult(action)

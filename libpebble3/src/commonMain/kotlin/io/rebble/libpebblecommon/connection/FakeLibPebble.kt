@@ -5,9 +5,6 @@ import io.rebble.libpebblecommon.automation.TimeSyncResult
 import io.rebble.libpebblecommon.automation.RemoteInputButton
 import io.rebble.libpebblecommon.automation.RemoteInput
 import io.rebble.libpebblecommon.automation.RemoteInputSwipeDirection
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.paging.PagingSource
 import io.ktor.util.PlatformUtils
 import io.rebble.libpebblecommon.LibPebbleConfig
@@ -15,12 +12,14 @@ import io.rebble.libpebblecommon.calendar.NewCalendarEvent
 import io.rebble.libpebblecommon.calls.Call
 import io.rebble.libpebblecommon.connection.bt.BluetoothState
 import io.rebble.libpebblecommon.connection.bt.ble.pebble.ReversePpogVersion
+import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater
 import io.rebble.libpebblecommon.connection.endpointmanager.InstalledLanguagePack
 import io.rebble.libpebblecommon.connection.endpointmanager.LanguagePackInstallState
 import io.rebble.libpebblecommon.connection.endpointmanager.WatchLanguagePack
 import io.rebble.libpebblecommon.connection.endpointmanager.musiccontrol.MusicTrack
 import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimelineActionHandler
+import io.rebble.libpebblecommon.connection.endpointmanager.timeline.InternalActionHandler
 import io.rebble.libpebblecommon.database.asMillisecond
 import io.rebble.libpebblecommon.database.dao.AppWithCount
 import io.rebble.libpebblecommon.database.dao.ChannelAndCount
@@ -28,6 +27,7 @@ import io.rebble.libpebblecommon.database.dao.ContactWithCount
 import io.rebble.libpebblecommon.database.dao.DailyMovementAggregate
 import io.rebble.libpebblecommon.database.dao.HealthAggregates
 import io.rebble.libpebblecommon.database.dao.WatchPreference
+import io.rebble.libpebblecommon.database.entity.AppDataUsageEntity
 import io.rebble.libpebblecommon.database.entity.CalendarEntity
 import io.rebble.libpebblecommon.database.entity.ChannelGroup
 import io.rebble.libpebblecommon.database.entity.ChannelItem
@@ -39,13 +39,16 @@ import io.rebble.libpebblecommon.database.entity.NotificationAppItem
 import io.rebble.libpebblecommon.database.entity.NotificationEntity
 import io.rebble.libpebblecommon.database.entity.NotificationRuleEntity
 import io.rebble.libpebblecommon.database.entity.OverlayDataEntity
+import io.rebble.libpebblecommon.database.entity.PluginActionLogEntity
 import io.rebble.libpebblecommon.database.entity.TimelineNotification
 import io.rebble.libpebblecommon.database.entity.TimelinePin
+import io.rebble.libpebblecommon.database.entity.TimelineReminder
 import io.rebble.libpebblecommon.database.entity.WatchPref
 import io.rebble.libpebblecommon.database.entity.WeatherAppEntry
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
 import io.rebble.libpebblecommon.health.HealthDebugStats
 import io.rebble.libpebblecommon.health.HealthSettings
+import io.rebble.libpebblecommon.image.PebbleBitmap
 import io.rebble.libpebblecommon.js.PKJSApp
 import io.rebble.libpebblecommon.locker.AppBasicProperties
 import io.rebble.libpebblecommon.locker.AppPlatform
@@ -107,12 +110,12 @@ import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-class FakeLibPebble : LibPebble {
+public class FakeLibPebble : LibPebble {
     override fun init() {
         // No-op
     }
 
-    override val watches: PebbleDevices = MutableStateFlow(fakeWatches())
+    override val watches: Flow<List<PebbleDevice>> = MutableStateFlow(fakeWatches())
     override val connectionEvents: Flow<PebbleConnectionEvent> = MutableSharedFlow()
 
     override fun watchesDebugState(): String {
@@ -136,8 +139,10 @@ class FakeLibPebble : LibPebble {
         // No-op
     }
 
-    override suspend fun replyToDisplayedNotification(text: String, at: Instant) =
+    override suspend fun replyToDisplayedNotification(text: String, at: Instant): DisplayedNotificationReplyResult =
         DisplayedNotificationReplyResult.Unsupported
+
+    override fun canReplyToDisplayedNotification(at: Instant): Boolean = false
 
     override suspend fun sendPing(cookie: UInt) {
         // No-op
@@ -207,7 +212,7 @@ class FakeLibPebble : LibPebble {
         return flow { emit(emptyList()) }
     }
 
-    val locker = MutableStateFlow(fakeLockerEntries)
+    internal val locker: MutableStateFlow<List<LockerWrapper>> = MutableStateFlow(fakeLockerEntries)
 
     override fun getLocker(
         type: AppType,
@@ -219,6 +224,10 @@ class FakeLibPebble : LibPebble {
 
     override fun appPermissionStatuses(id: Uuid?): Flow<List<AppPermissionStatus>?> = flowOf(emptyList())
 
+    override fun appDataUsage(days: Int): Flow<List<AppDataUsageEntity>> = flowOf(emptyList())
+
+    override fun pluginActionLog(targetUuid: Uuid?, callerUuid: Uuid?): Flow<List<PluginActionLogEntity>> = flowOf(emptyList())
+
     override fun getLockerApp(id: Uuid): Flow<LockerWrapper?> {
         return flow { emit(fakeLockerEntries.first()) }
     }
@@ -227,6 +236,9 @@ class FakeLibPebble : LibPebble {
 
     override suspend fun setAppOrder(id: Uuid, order: Int) {
 
+    }
+
+    override suspend fun setAppHiddenInLauncher(id: Uuid, hidden: Boolean) {
     }
 
     override suspend fun waitUntilAppSyncedToWatch(
@@ -354,12 +366,9 @@ class FakeLibPebble : LibPebble {
         // No-op
     }
 
-    override suspend fun getAppIcon(packageName: String): ImageBitmap? {
+    override suspend fun getAppIcon(packageName: String): PebbleBitmap? {
         // Return a green square as a placeholder
-        val width = 48
-        val height = 48
-        val buffer = IntArray(width * height) { Color.Green.toArgb() }
-        return ImageBitmap(width, height).apply { readPixels(buffer) }
+        return PebbleBitmap(48, 48, IntArray(48 * 48) { 0xFF00FF00.toInt() })
     }
 
     // CallManagement interface
@@ -371,6 +380,10 @@ class FakeLibPebble : LibPebble {
     }
 
     override fun updateCalendarEnabled(calendarId: Int, enabled: Boolean) {
+        // No-op
+    }
+
+    override fun updateCalendarIcon(calendarId: Int, iconCode: String?) {
         // No-op
     }
 
@@ -404,7 +417,7 @@ class FakeLibPebble : LibPebble {
     ) {
     }
 
-    override suspend fun getContactImage(lookupKey: String): ImageBitmap? {
+    override suspend fun getContactImage(lookupKey: String): PebbleBitmap? {
         return null
     }
 
@@ -483,6 +496,15 @@ class FakeLibPebble : LibPebble {
     override fun delete(pinUuid: Uuid) {
     }
 
+    override suspend fun insertOrReplace(reminder: TimelineReminder) {
+    }
+
+    override suspend fun deleteReminder(reminderUuid: Uuid) {
+    }
+
+    override fun setActionHandler(internalType: String, handler: InternalActionHandler) {
+    }
+
     override fun vibePatterns(): Flow<List<VibePattern>> {
         return flow {
             emit(
@@ -531,6 +553,9 @@ class FakeLibPebble : LibPebble {
     override fun registerPlugin(plugin: NativePlugin) {
     }
 
+    override fun unregisterPlugin(pluginUuid: Uuid) {
+    }
+
     override val disabledBuiltInPlugins: StateFlow<Set<Uuid>> = MutableStateFlow(emptySet())
 
     override fun setBuiltInPluginEnabled(pluginUuid: Uuid, enabled: Boolean) {
@@ -562,12 +587,12 @@ class FakeLibPebble : LibPebble {
 
     override suspend fun pluginFileHandles(appUuid: Uuid): List<FileHandleInfo> = emptyList()
 
-    override suspend fun checkFilePermission(appUuid: Uuid, mode: FileAccessMode) = PermissionDecision.Denied
+    override suspend fun checkFilePermission(appUuid: Uuid, mode: FileAccessMode): PermissionDecision = PermissionDecision.Denied
 
-    override suspend fun grantPluginFile(appUuid: Uuid, scope: String, mode: FileAccessMode, handle: String) =
+    override suspend fun grantPluginFile(appUuid: Uuid, scope: String, mode: FileAccessMode, handle: String): FileHandleInfo? =
         FileHandleInfo(scope, FileEntryKind.File, scope, mode)
 
-    override suspend fun revokePluginFile(appUuid: Uuid, scope: String) = Unit
+    override suspend fun revokePluginFile(appUuid: Uuid, scope: String): Unit = Unit
 
     override fun getAllPlugins(): List<PluginMetadata> = emptyList()
 
@@ -578,6 +603,7 @@ class FakeLibPebble : LibPebble {
         item: String,
         properties: List<String>?,
         iconPixelSize: IconPixelSize?,
+        limit: Int?,
     ): Flow<SourceUpdate> = emptyFlow()
 
     override suspend fun read(
@@ -606,22 +632,22 @@ class FakeLibPebble : LibPebble {
         types: List<Int>
     ): List<OverlayDataEntity> = emptyList()
 
-    override suspend fun getHealthDataForRange(start: Long, end: Long) = emptyList<HealthDataEntity>()
-    override suspend fun getDailyAggregates(start: Long, end: Long) = emptyList<DailyMovementAggregate>()
+    override suspend fun getHealthDataForRange(start: Long, end: Long): List<HealthDataEntity> = emptyList<HealthDataEntity>()
+    override suspend fun getDailyAggregates(start: Long, end: Long): List<DailyMovementAggregate> = emptyList<DailyMovementAggregate>()
     override suspend fun getTotalHealthData(start: Long, end: Long): HealthAggregates? = null
     override suspend fun getAverageHeartRate(start: Long, end: Long): Double? = null
-    override suspend fun getSleepEntries(start: Long, end: Long) = emptyList<OverlayDataEntity>()
+    override suspend fun getSleepEntries(start: Long, end: Long): List<OverlayDataEntity> = emptyList<OverlayDataEntity>()
     override suspend fun getDailySleepSession(dayStartEpochSec: Long): DailySleep? = null
     override suspend fun getLatestHeartRateReading(): LatestHeartRate? = null
     override suspend fun getRestingHeartRate(dayStartEpochSec: Long): Int? = null
-    override suspend fun getHRZoneMinutes(start: Long, end: Long) = emptyMap<Int, Long>()
-    override suspend fun getActivitySessions(start: Long, end: Long) = emptyList<OverlayDataEntity>()
-    override suspend fun getTypicalSteps(dayOfWeek: Int) = emptyList<Long>()
-    override suspend fun getTypicalSleepSeconds() = 0L
+    override suspend fun getHRZoneMinutes(start: Long, end: Long): Map<Int, Long> = emptyMap<Int, Long>()
+    override suspend fun getActivitySessions(start: Long, end: Long): List<OverlayDataEntity> = emptyList<OverlayDataEntity>()
+    override suspend fun getTypicalSteps(dayOfWeek: Int): List<Long> = emptyList<Long>()
+    override suspend fun getTypicalSleepSeconds(): Long = 0L
     override suspend fun populateDebugHealthData() {}
 }
 
-fun fakeWatches(): List<PebbleDevice> {
+internal fun fakeWatches(): List<PebbleDevice> {
     return buildList {
         for (i in 1..8) {
             add(fakeWatch())
@@ -629,7 +655,7 @@ fun fakeWatches(): List<PebbleDevice> {
     }
 }
 
-fun fakeWatch(connected: Boolean = Random.nextBoolean()): PebbleDevice {
+internal fun fakeWatch(connected: Boolean = Random.nextBoolean()): PebbleDevice {
     val num = Random.nextInt(1111, 9999)
     val name = "Core $num"
     val fakeIdentifier = if (PlatformUtils.IS_JVM) {
@@ -651,8 +677,9 @@ fun fakeWatch(connected: Boolean = Random.nextBoolean()): PebbleDevice {
                 )!!,
                 url = "",
                 notes = "v4.9.9-core1 is great",
+                installsDirectly = true,
             )
-            FirmwareUpdater.FirmwareUpdateStatus.InProgress(fakeUpdate, MutableStateFlow(0.47f))
+            FirmwareUpdater.FirmwareUpdateStatus.InProgress(fakeUpdate, MutableStateFlow(0.47f), FirmwareUpdateTrigger.Ui)
         } else {
             FirmwareUpdater.FirmwareUpdateStatus.NotInProgress.Idle()
         }
@@ -668,6 +695,7 @@ fun fakeWatch(connected: Boolean = Random.nextBoolean()): PebbleDevice {
                 )!!,
                 url = "http://something",
                 notes = "update!!",
+                installsDirectly = true,
             )
         } else {
             null
@@ -693,7 +721,7 @@ fun fakeWatch(connected: Boolean = Random.nextBoolean()): PebbleDevice {
     }
 }
 
-class FakeConnectedDevice(
+internal class FakeConnectedDevice(
     override val identifier: PebbleIdentifier,
     override val firmwareUpdateAvailable: FirmwareUpdateCheckState,
     override val firmwareUpdateState: FirmwareUpdater.FirmwareUpdateStatus,
@@ -751,9 +779,9 @@ class FakeConnectedDevice(
     override val inboundMessages: Flow<PebblePacket> = MutableSharedFlow()
     override val rawInboundMessages: Flow<ByteArray> = MutableSharedFlow()
 
-    override fun sideloadFirmware(path: Path) {}
+    override fun sideloadFirmware(path: Path, trigger: FirmwareUpdateTrigger) {}
 
-    override fun updateFirmware(update: FirmwareUpdateCheckResult.FoundUpdate) {}
+    override fun updateFirmware(update: FirmwareUpdateCheckResult.FoundUpdate, trigger: FirmwareUpdateTrigger) {}
 
     override fun checkforFirmwareUpdate(force: Boolean) {}
 
@@ -842,13 +870,11 @@ class FakeConnectedDevice(
     override suspend fun startDevConnection(forceLan: Boolean) {}
     override suspend fun stopDevConnection() {}
     override val devConnectionActive: StateFlow<Boolean> = MutableStateFlow(false)
+    override val devConnectionError: StateFlow<String?> = MutableStateFlow(null)
     override val batteryLevel: Int? = 50
-    override suspend fun takeScreenshot(): ImageBitmap {
+    override suspend fun takeScreenshot(): PebbleBitmap {
         // Return an orange square as a placeholder
-        val width = 144
-        val height = 168
-        val buffer = IntArray(width * height) { Color(0xFFFA4A36).toArgb() }
-        return ImageBitmap(width, height).apply { readPixels(buffer) }
+        return PebbleBitmap(144, 168, IntArray(144 * 168) { 0xFFFA4A36.toInt() })
     }
 
     override suspend fun setActiveLanguage(pack: WatchLanguagePack?): Boolean = false
@@ -870,7 +896,7 @@ class FakeConnectedDevice(
     override suspend fun requestHealthData(fullSync: Boolean): Boolean = true
 }
 
-class FakeConnectedDeviceInRecovery(
+internal class FakeConnectedDeviceInRecovery(
     override val identifier: PebbleIdentifier,
     override val firmwareUpdateAvailable: FirmwareUpdateCheckState,
     override val firmwareUpdateState: FirmwareUpdater.FirmwareUpdateStatus,
@@ -902,9 +928,9 @@ class FakeConnectedDeviceInRecovery(
     override fun disconnect() {}
     override val reversePpogVersion: ReversePpogVersion? = null
 
-    override fun sideloadFirmware(path: Path) {}
+    override fun sideloadFirmware(path: Path, trigger: FirmwareUpdateTrigger) {}
 
-    override fun updateFirmware(update: FirmwareUpdateCheckResult.FoundUpdate) {}
+    override fun updateFirmware(update: FirmwareUpdateCheckResult.FoundUpdate, trigger: FirmwareUpdateTrigger) {}
 
     override fun checkforFirmwareUpdate(force: Boolean) {}
 
@@ -944,6 +970,7 @@ class FakeConnectedDeviceInRecovery(
     override suspend fun startDevConnection(forceLan: Boolean) {}
     override suspend fun stopDevConnection() {}
     override val devConnectionActive: StateFlow<Boolean> = MutableStateFlow(false)
+    override val devConnectionError: StateFlow<String?> = MutableStateFlow(null)
     override val batteryLevel: Int? = 50
 
     override suspend fun gatherLogs(): Path? {
@@ -957,7 +984,7 @@ class FakeConnectedDeviceInRecovery(
 
 private val fakeNotificationApps by lazy { fakeNotificationApps() }
 
-fun fakeNotificationApps(): List<NotificationAppItem> {
+internal fun fakeNotificationApps(): List<NotificationAppItem> {
     return buildList {
         for (i in 1..50) {
             add(fakeNotificationApp())
@@ -965,7 +992,7 @@ fun fakeNotificationApps(): List<NotificationAppItem> {
     }
 }
 
-fun fakeNotificationApp(): NotificationAppItem {
+internal fun fakeNotificationApp(): NotificationAppItem {
     return NotificationAppItem(
         name = randomName(),
         packageName = randomName(),
@@ -980,7 +1007,7 @@ fun fakeNotificationApp(): NotificationAppItem {
     )
 }
 
-fun fakeChannelGroups(): List<ChannelGroup> {
+internal fun fakeChannelGroups(): List<ChannelGroup> {
     return buildList {
         for (i in 1..Random.nextInt(2, 5)) {
             add(
@@ -994,7 +1021,7 @@ fun fakeChannelGroups(): List<ChannelGroup> {
     }
 }
 
-fun fakeChannels(): List<ChannelItem> {
+internal fun fakeChannels(): List<ChannelItem> {
     return buildList {
         for (i in 1..Random.nextInt(1, 8)) {
             add(
@@ -1008,9 +1035,9 @@ fun fakeChannels(): List<ChannelItem> {
     }
 }
 
-val fakeLockerEntries by lazy { fakeLockerEntries() }
+internal val fakeLockerEntries: List<LockerWrapper> by lazy { fakeLockerEntries() }
 
-fun fakeLockerEntries(): List<LockerWrapper> {
+internal fun fakeLockerEntries(): List<LockerWrapper> {
     return buildList {
         for (i in 1..40) {
             add(fakeLockerEntry())
@@ -1018,7 +1045,7 @@ fun fakeLockerEntries(): List<LockerWrapper> {
     }
 }
 
-fun randomName(): String {
+internal fun randomName(): String {
     val length = Random.nextInt(5, 20)
     val allowedChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
     return (1..length)
@@ -1026,7 +1053,7 @@ fun randomName(): String {
         .joinToString("")
 }
 
-fun randomMacAddress(): String {
+internal fun randomMacAddress(): String {
     val allowedChars = "0123456789ABCDEF"
     return (1..6).joinToString(":") {
         (1..2).map {
@@ -1038,7 +1065,7 @@ fun randomMacAddress(): String {
     }
 }
 
-fun fakeLockerEntry(): LockerWrapper {
+internal fun fakeLockerEntry(): LockerWrapper {
     val appType = if (Random.nextBoolean()) AppType.Watchface else AppType.Watchapp
     return LockerWrapper.NormalApp(
         properties = AppProperties(
@@ -1085,5 +1112,6 @@ fun fakeLockerEntry(): LockerWrapper {
         sideloaded = false,
         configurable = Random.nextBoolean(),
         sync = true,
+        hasPlugin = false,
     )
 }

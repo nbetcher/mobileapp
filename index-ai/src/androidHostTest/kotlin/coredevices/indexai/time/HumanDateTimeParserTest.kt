@@ -661,6 +661,20 @@ class HumanDateTimeParserTest {
     }
 
     @Test
+    fun testAbsoluteDateTimeDayOfWeekThenMonthDayAtTime() {
+        val result = parser.parse("Wednesday, November 4, at 7 pm")
+        assertIs<InterpretedDateTime.AbsoluteDateTime>(result)
+        assertEquals(LocalDateTime(2025, 11, 4, 19, 0), result.dateTime)
+    }
+
+    @Test
+    fun testAbsoluteDateTimeDayOfWeekThenOrdinalMonthDayAtTime() {
+        val result = parser.parse("Wednesday, September 2nd, at 11am")
+        assertIs<InterpretedDateTime.AbsoluteDateTime>(result)
+        assertEquals(LocalDateTime(2025, 9, 2, 11, 0), result.dateTime)
+    }
+
+    @Test
     fun testAbsoluteDateTimeTomorrowAtMidnight() {
         val result = parser.parse("tomorrow at midnight")
         assertIs<InterpretedDateTime.AbsoluteDateTime>(result)
@@ -997,6 +1011,43 @@ class HumanDateTimeParserTest {
         assertEquals(LocalDate(2025, 1, 25), result.date)
     }
 
+    // ===== BARE DATE DEFAULT TIME TESTS =====
+
+    private fun utc(dateTime: LocalDateTime) = dateTime.toInstant(TimeZone.UTC)
+
+    @Test
+    fun testTodayBefore9amResolvesTo9amToday() {
+        val now = utc(LocalDateTime(2025, 1, 15, 7, 30))
+        val result = InterpretedDateTime.AbsoluteDate(LocalDate(2025, 1, 15))
+            .resolveDefaultTime(now, TimeZone.UTC)
+        assertEquals(LocalDateTime(2025, 1, 15, 9, 0), result)
+    }
+
+    @Test
+    fun testTodayAfter9amResolvesToShortlyAfterNow() {
+        val now = utc(LocalDateTime(2025, 1, 15, 10, 36))
+        val result = InterpretedDateTime.AbsoluteDate(LocalDate(2025, 1, 15))
+            .resolveDefaultTime(now, TimeZone.UTC)
+        assertEquals(LocalDateTime(2025, 1, 15, 10, 37), result)
+    }
+
+    @Test
+    fun testTodaySyncedAfter9amResolvesToShortlyAfterNow() {
+        // "today" was spoken before 9am, but the recording only reached the phone after 9am.
+        val spoken = parserAt(LocalDateTime(2025, 1, 15, 8, 50)).parse("today")
+        assertIs<InterpretedDateTime.AbsoluteDate>(spoken)
+        val now = utc(LocalDateTime(2025, 1, 15, 9, 30))
+        assertEquals(LocalDateTime(2025, 1, 15, 9, 31), spoken.resolveDefaultTime(now, TimeZone.UTC))
+    }
+
+    @Test
+    fun testTomorrowAfter9amResolvesTo9amTomorrow() {
+        val now = utc(LocalDateTime(2025, 1, 15, 10, 36))
+        val result = InterpretedDateTime.AbsoluteDate(LocalDate(2025, 1, 16))
+            .resolveDefaultTime(now, TimeZone.UTC)
+        assertEquals(LocalDateTime(2025, 1, 16, 9, 0), result)
+    }
+
     @Test
     fun testWeekendOnSaturdayBefore9amResolvesToSameDay() {
         // Today is Saturday and the default 9am reminder slot hasn't passed yet, so it stays today.
@@ -1117,6 +1168,37 @@ class HumanDateTimeParserTest {
         val result = parser.parse("3:00PM today")
         assertIs<InterpretedDateTime.AbsoluteDateTime>(result)
         assertEquals(LocalDateTime(2025, 1, 15, 15, 0), result.dateTime)
+    }
+
+    @Test
+    fun testTodayPassedTimeWithoutAmPmIsPm() {
+        // Reference clock is 10:30
+        for (input in listOf("today at 3:00", "at 3 today", "3:00 today")) {
+            val result = parser.parse(input)
+            assertIs<InterpretedDateTime.AbsoluteDateTime>(result, input)
+            assertEquals(LocalDateTime(2025, 1, 15, 15, 0), result.dateTime, input)
+        }
+    }
+
+    @Test
+    fun testTodayTimeKeptWhenNotPassedOrExplicit() {
+        val cases = mapOf(
+            "today at 11:00" to LocalDateTime(2025, 1, 15, 11, 0),
+            "today at 3am" to LocalDateTime(2025, 1, 15, 3, 0),
+            "tomorrow at 3:00" to LocalDateTime(2025, 1, 16, 3, 0),
+        )
+        for ((input, expected) in cases) {
+            val result = parser.parse(input)
+            assertIs<InterpretedDateTime.AbsoluteDateTime>(result, input)
+            assertEquals(expected, result.dateTime, input)
+        }
+    }
+
+    @Test
+    fun testTodayTimeKeptWhenPmHasAlsoPassed() {
+        val result = parserAt(LocalDateTime(2025, 1, 15, 16, 0)).parse("today at 3:00")
+        assertIs<InterpretedDateTime.AbsoluteDateTime>(result)
+        assertEquals(LocalDateTime(2025, 1, 15, 3, 0), result.dateTime)
     }
 
     @Test

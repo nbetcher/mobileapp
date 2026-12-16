@@ -114,8 +114,9 @@ data class CoreConfig(
     val startOnFirstNavBarTab: Boolean = false,
     val obfuscateSensitiveLogs: Boolean = true,
     val hidePermissionWarningBadges: Boolean = false,
-    val androidForegroundServiceForWatchConnectionV2: Boolean = true,
+    val showAppUpdatedBadge: Boolean = true,
     val showWatchConnectionDebugInfo: Boolean = false,
+    val showIndexBatteryLife: Boolean = true,
     /** Stops the ring scan/sync loop, for when another profile's app instance owns the ring. */
     val disableRingBluetoothSync: Boolean = false,
     val notifyWatchFullyCharged: Boolean = true,

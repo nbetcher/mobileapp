@@ -9,7 +9,7 @@ import io.rebble.libpebblecommon.database.entity.OverlayDataEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface HealthDao {
+internal interface HealthDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHealthData(data: List<HealthDataEntity>)
 
@@ -136,11 +136,14 @@ interface HealthDao {
     @Query("DELETE FROM health_data WHERE timestamp < :expirationTimestamp")
     suspend fun deleteExpiredHealthData(expirationTimestamp: Long): Int
 
+    @Query("DELETE FROM health_data WHERE timestamp > :timestamp")
+    suspend fun deleteHealthDataAfter(timestamp: Long): Int
+
     @Query("DELETE FROM overlay_data WHERE startTime < :expirationTimestamp")
     suspend fun deleteExpiredOverlayData(expirationTimestamp: Long): Int
 }
 
-data class HealthAggregates(
+public data class HealthAggregates internal constructor(
     val steps: Long?,
     val activeGramCalories: Long?,
     val restingGramCalories: Long?,
@@ -148,7 +151,7 @@ data class HealthAggregates(
     val distanceCm: Long?,
 )
 
-data class DailyMovementAggregate(
+public data class DailyMovementAggregate internal constructor(
     val day: String, // YYYY-MM-DD
     val steps: Long?,
     val activeGramCalories: Long?,
@@ -157,7 +160,7 @@ data class DailyMovementAggregate(
     val distanceCm: Long?
 )
 
-data class HRZoneCount(
+internal data class HRZoneCount(
     val heartRateZone: Int,
     val minutes: Long,
 )

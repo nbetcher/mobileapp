@@ -13,7 +13,9 @@ import coredevices.ring.data.entity.room.indexfeed.CachedList
 import coredevices.ring.database.room.repository.ItemRepository
 import coredevices.ring.database.room.repository.ListRepository
 import coredevices.ring.database.room.repository.RecordingRepository
+import coredevices.ring.service.button.RingGesture
 import coredevices.ring.service.recordings.RecordingProcessingQueue
+import coredevices.ring.service.toButtonSequenceString
 import coredevices.libindex.database.dao.RingTransferDao
 import coredevices.libindex.database.entity.RingTransfer
 import coredevices.libindex.di.LibIndexCoroutineScope
@@ -76,10 +78,10 @@ class FullFeedViewModel(
 
     fun setQuery(q: String) { query.value = q }
 
-    fun submitText(text: String) {
+    fun submitText(text: String, gesture: RingGesture) {
         val msg = text.trim().ifBlank { return }
         viewModelScope.launch {
-            recordingQueue.queueTextProcessing(msg)
+            recordingQueue.queueTextProcessing(msg, gesture.sequence.toButtonSequenceString())
         }
     }
 
@@ -122,7 +124,7 @@ class FullFeedViewModel(
     sealed class Entry {
         abstract val uniqueKey: String
 
-        data class DayDivider(val label: String, val ts: Long) : Entry() {
+        data class DayDivider(val day: LocalDate, val daysAgo: Int, val ts: Long) : Entry() {
             override val uniqueKey: String get() = "day-$ts"
         }
 
@@ -130,6 +132,7 @@ class FullFeedViewModel(
             val recording: LocalRecording,
             val transcription: String,
             val retryEntry: RecordingEntryEntity?,
+            /** A search's one-line answer, shown in place of its chip. */
             val assistantReply: String?,
             val chips: List<RecordingAction>,
             /** Message from the last failed action (e.g. a missing permission). */
@@ -173,7 +176,8 @@ class FullFeedViewModel(
                 val day = ts.toLocalDateTime(tz).date
                 if (day != lastDay) {
                     out += Entry.DayDivider(
-                        label = dayLabel(today, day),
+                        day = day,
+                        daysAgo = (today.toEpochDays() - day.toEpochDays()).toInt(),
                         ts = ts.toEpochMilliseconds(),
                     )
                     lastDay = day
@@ -206,14 +210,15 @@ class FullFeedViewModel(
                 val matchedAction = actions.any { match(it.label) || match(it.searchText) }
                 if (q.isNotEmpty() && !matchedRec && !matchedAction) continue
 
+                val answer = actions.lastOrNull { it.cliffsnotes != null }
                 flushPendingBefore(r.localTimestamp)
                 emitDayDivider(r.localTimestamp)
                 out += Entry.RecordingRow(
                     recording = r,
                     transcription = transcription,
                     retryEntry = retryEntry,
-                    assistantReply = null, // wire when we mirror assistantReply onto LocalRecording
-                    chips = actions.filterNot { it.failed }.take(8),
+                    assistantReply = answer?.cliffsnotes,
+                    chips = actions.filterNot { it.failed || it === answer }.take(8),
                     // A retryable transcription failure means the agent never ran
                     // this time round; any stored failure is from an earlier
                     // attempt, so don't surface it.
@@ -226,16 +231,5 @@ class FullFeedViewModel(
 
         private fun RecordingEntryEntity.isRetryableTranscriptionFailure(): Boolean =
             status == RecordingEntryStatus.transcription_error
-
-        /** Calendar-day-aware label for a day divider. */
-        private fun dayLabel(today: LocalDate, recDay: LocalDate): String {
-            val daysAgo = (today.toEpochDays() - recDay.toEpochDays()).toInt()
-            return when {
-                daysAgo == 0 -> "Today"
-                daysAgo == 1 -> "Yesterday"
-                daysAgo in 2..6 -> recDay.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
-                else -> "${recDay.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${recDay.dayOfMonth}"
-            }
-        }
     }
 }
