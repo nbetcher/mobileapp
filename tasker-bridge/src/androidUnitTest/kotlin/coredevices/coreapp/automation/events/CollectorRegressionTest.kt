@@ -307,8 +307,8 @@ class CollectorRegressionTest {
         } finally { AutomationAppMessageHook.onReceived = null }
     }
 
-    @Test fun frameworkTupleDecodedLongAndULongReachTypedJson() {
-        // The value types AppMessageTuple.getTypedData() decodes uint32, int32, cstring and byte array to.
+    @Test fun typedDictionaryReachesTypedJson() {
+        // The value types AppMessageTuple.getTypedData() decodes to; libpebble3's AppMessageTupleTest pins them.
         val dictionary = mapOf<Int, Any>(
             UInt.MAX_VALUE.toInt() to UInt.MAX_VALUE.toULong(),
             1 to -123L,
